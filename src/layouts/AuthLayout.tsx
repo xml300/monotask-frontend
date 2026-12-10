@@ -1,8 +1,8 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { Moon, Sun } from 'lucide-react';
+import { ApiModeToggle } from '../components/ApiModeToggle';
 import { useTheme } from '../hooks/useTheme';
-import { API_MODE } from '../lib/api';
 
 export function AuthLayout({ children }: { children: React.ReactNode }) {
   const { theme, toggleTheme } = useTheme();
@@ -17,9 +17,7 @@ export function AuthLayout({ children }: { children: React.ReactNode }) {
           <span className="text-sm font-semibold tracking-tight">MonoTask</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-            {API_MODE} api
-          </span>
+          <ApiModeToggle variant="pill" />
           <button
             type="button"
             onClick={toggleTheme}

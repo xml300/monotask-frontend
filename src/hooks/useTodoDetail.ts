@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { api, getErrorMessage } from '../lib/api';
 import type {
   ActivityLogEntry,
   Attachment,
@@ -11,6 +11,24 @@ import type {
 } from '../lib/types';
 import { useToast } from './useToast';
 
+export interface TodoDetailErrors {
+  detail: unknown;
+  reminders: unknown;
+  timeEntries: unknown;
+  comments: unknown;
+  activity: unknown;
+  attachments: unknown;
+}
+
+const EMPTY_ERRORS: TodoDetailErrors = {
+  detail: null,
+  reminders: null,
+  timeEntries: null,
+  comments: null,
+  activity: null,
+  attachments: null,
+};
+
 export function useTodoDetail(todoId: string | null) {
   const [detail, setDetail] = useState<TodoDetailResponse | null>(null);
   const [reminders, setReminders] = useState<Reminder[]>([]);
@@ -18,35 +36,84 @@ export function useTodoDetail(todoId: string | null) {
   const [comments, setComments] = useState<Comment[]>([]);
   const [activity, setActivity] = useState<ActivityLogEntry[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [errors, setErrors] = useState<TodoDetailErrors>(EMPTY_ERRORS);
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
 
   const refresh = useCallback(async () => {
     if (!todoId) {
       setDetail(null);
+      setReminders([]);
+      setTimeEntries([]);
+      setComments([]);
+      setActivity([]);
+      setAttachments([]);
+      setErrors(EMPTY_ERRORS);
       return;
     }
-    try {
-      setLoading(true);
-      const [d, rems, te, coms, act, atts] = await Promise.all([
-        api.getTodo(todoId),
-        api.getReminders(todoId),
-        api.getTimeEntries(todoId),
-        api.getComments(todoId),
-        api.getActivity(todoId),
-        api.getAttachments(todoId),
-      ]);
-      setDetail(d);
-      setReminders(rems);
-      setTimeEntries(te.entries);
-      setComments(coms);
-      setActivity(act);
-      setAttachments(atts);
-    } catch (err) {
-      toast('Failed to load task details', { description: (err as Error).message, variant: 'danger' });
-    } finally {
-      setLoading(false);
+
+    setLoading(true);
+    setErrors(EMPTY_ERRORS);
+
+    const [detailRes, remRes, teRes, comRes, actRes, attRes] = await Promise.allSettled([
+      api.getTodo(todoId),
+      api.getReminders(todoId),
+      api.getTimeEntries(todoId),
+      api.getComments(todoId),
+      api.getActivity(todoId),
+      api.getAttachments(todoId),
+    ]);
+
+    const nextErrors: TodoDetailErrors = { ...EMPTY_ERRORS };
+
+    if (detailRes.status === 'fulfilled') {
+      setDetail(detailRes.value);
+    } else {
+      setDetail(null);
+      nextErrors.detail = detailRes.reason;
+      toast('Failed to load task details', {
+        description: getErrorMessage(detailRes.reason),
+        variant: 'danger',
+      });
     }
+
+    if (remRes.status === 'fulfilled') {
+      setReminders(remRes.value);
+    } else {
+      setReminders([]);
+      nextErrors.reminders = remRes.reason;
+    }
+
+    if (teRes.status === 'fulfilled') {
+      setTimeEntries(teRes.value.entries);
+    } else {
+      setTimeEntries([]);
+      nextErrors.timeEntries = teRes.reason;
+    }
+
+    if (comRes.status === 'fulfilled') {
+      setComments(comRes.value);
+    } else {
+      setComments([]);
+      nextErrors.comments = comRes.reason;
+    }
+
+    if (actRes.status === 'fulfilled') {
+      setActivity(actRes.value);
+    } else {
+      setActivity([]);
+      nextErrors.activity = actRes.reason;
+    }
+
+    if (attRes.status === 'fulfilled') {
+      setAttachments(attRes.value);
+    } else {
+      setAttachments([]);
+      nextErrors.attachments = attRes.reason;
+    }
+
+    setErrors(nextErrors);
+    setLoading(false);
   }, [todoId, toast]);
 
   useEffect(() => {
@@ -56,28 +123,40 @@ export function useTodoDetail(todoId: string | null) {
   const addSubtask = useCallback(
     async (title: string) => {
       if (!todoId || !title.trim()) return;
-      await api.createSubtask(todoId, title);
-      await refresh();
+      try {
+        await api.createSubtask(todoId, title);
+        await refresh();
+      } catch (err) {
+        toast('Failed to add subtask', { description: getErrorMessage(err), variant: 'danger' });
+      }
     },
-    [todoId, refresh]
+    [todoId, refresh, toast]
   );
 
   const toggleSubtask = useCallback(
     async (subtaskId: string, completed: boolean) => {
       if (!todoId) return;
-      await api.updateSubtask(todoId, subtaskId, { completed });
-      await refresh();
+      try {
+        await api.updateSubtask(todoId, subtaskId, { completed });
+        await refresh();
+      } catch (err) {
+        toast('Failed to update subtask', { description: getErrorMessage(err), variant: 'danger' });
+      }
     },
-    [todoId, refresh]
+    [todoId, refresh, toast]
   );
 
   const deleteSubtask = useCallback(
     async (subtaskId: string) => {
       if (!todoId) return;
-      await api.deleteSubtask(todoId, subtaskId);
-      await refresh();
+      try {
+        await api.deleteSubtask(todoId, subtaskId);
+        await refresh();
+      } catch (err) {
+        toast('Failed to delete subtask', { description: getErrorMessage(err), variant: 'danger' });
+      }
     },
-    [todoId, refresh]
+    [todoId, refresh, toast]
   );
 
   const addDependency = useCallback(
@@ -88,7 +167,7 @@ export function useTodoDetail(todoId: string | null) {
         await refresh();
         toast('Dependency added', { variant: 'success' });
       } catch (err) {
-        toast('Cannot add dependency', { description: (err as Error).message, variant: 'warning' });
+        toast('Cannot add dependency', { description: getErrorMessage(err), variant: 'warning' });
       }
     },
     [todoId, refresh, toast]
@@ -97,9 +176,16 @@ export function useTodoDetail(todoId: string | null) {
   const removeDependency = useCallback(
     async (dependsOnId: string) => {
       if (!todoId) return;
-      await api.removeDependency(todoId, dependsOnId);
-      await refresh();
-      toast('Dependency removed');
+      try {
+        await api.removeDependency(todoId, dependsOnId);
+        await refresh();
+        toast('Dependency removed');
+      } catch (err) {
+        toast('Failed to remove dependency', {
+          description: getErrorMessage(err),
+          variant: 'danger',
+        });
+      }
     },
     [todoId, refresh, toast]
   );
@@ -107,9 +193,16 @@ export function useTodoDetail(todoId: string | null) {
   const addReminder = useCallback(
     async (remindAt: string, channel: ReminderChannel) => {
       if (!todoId) return;
-      await api.createReminder(todoId, { remindAt, channel });
-      await refresh();
-      toast('Reminder scheduled', { variant: 'success' });
+      try {
+        await api.createReminder(todoId, { remindAt, channel });
+        await refresh();
+        toast('Reminder scheduled', { variant: 'success' });
+      } catch (err) {
+        toast('Failed to schedule reminder', {
+          description: getErrorMessage(err),
+          variant: 'danger',
+        });
+      }
     },
     [todoId, refresh, toast]
   );
@@ -117,9 +210,16 @@ export function useTodoDetail(todoId: string | null) {
   const deleteReminder = useCallback(
     async (reminderId: string) => {
       if (!todoId) return;
-      await api.deleteReminder(todoId, reminderId);
-      await refresh();
-      toast('Reminder removed');
+      try {
+        await api.deleteReminder(todoId, reminderId);
+        await refresh();
+        toast('Reminder removed');
+      } catch (err) {
+        toast('Failed to delete reminder', {
+          description: getErrorMessage(err),
+          variant: 'danger',
+        });
+      }
     },
     [todoId, refresh, toast]
   );
@@ -132,7 +232,7 @@ export function useTodoDetail(todoId: string | null) {
         await refresh();
         toast('Timer started', { variant: 'success' });
       } catch (err) {
-        toast('Timer conflict', { description: (err as Error).message, variant: 'warning' });
+        toast('Failed to start timer', { description: getErrorMessage(err), variant: 'warning' });
       }
     },
     [todoId, refresh, toast]
@@ -141,9 +241,13 @@ export function useTodoDetail(todoId: string | null) {
   const stopTimer = useCallback(
     async (note?: string) => {
       if (!todoId) return;
-      await api.stopTimer(todoId, note);
-      await refresh();
-      toast('Timer stopped & logged', { variant: 'success' });
+      try {
+        await api.stopTimer(todoId, note);
+        await refresh();
+        toast('Timer stopped & logged', { variant: 'success' });
+      } catch (err) {
+        toast('Failed to stop timer', { description: getErrorMessage(err), variant: 'danger' });
+      }
     },
     [todoId, refresh, toast]
   );
@@ -156,7 +260,7 @@ export function useTodoDetail(todoId: string | null) {
         await refresh();
         toast('Time entry logged', { variant: 'success' });
       } catch (err) {
-        toast('Invalid time entry', { description: (err as Error).message, variant: 'danger' });
+        toast('Invalid time entry', { description: getErrorMessage(err), variant: 'danger' });
       }
     },
     [todoId, refresh, toast]
@@ -165,36 +269,58 @@ export function useTodoDetail(todoId: string | null) {
   const deleteTimeEntry = useCallback(
     async (entryId: string) => {
       if (!todoId) return;
-      await api.deleteTimeEntry(todoId, entryId);
-      await refresh();
+      try {
+        await api.deleteTimeEntry(todoId, entryId);
+        await refresh();
+      } catch (err) {
+        toast('Failed to delete time entry', {
+          description: getErrorMessage(err),
+          variant: 'danger',
+        });
+      }
     },
-    [todoId, refresh]
+    [todoId, refresh, toast]
   );
 
   const addComment = useCallback(
     async (body: string) => {
       if (!todoId || !body.trim()) return;
-      await api.createComment(todoId, body);
-      await refresh();
+      try {
+        await api.createComment(todoId, body);
+        await refresh();
+      } catch (err) {
+        toast('Failed to add comment', { description: getErrorMessage(err), variant: 'danger' });
+      }
     },
-    [todoId, refresh]
+    [todoId, refresh, toast]
   );
 
   const deleteComment = useCallback(
     async (commentId: string) => {
       if (!todoId) return;
-      await api.deleteComment(todoId, commentId);
-      await refresh();
+      try {
+        await api.deleteComment(todoId, commentId);
+        await refresh();
+      } catch (err) {
+        toast('Failed to delete comment', { description: getErrorMessage(err), variant: 'danger' });
+      }
     },
-    [todoId, refresh]
+    [todoId, refresh, toast]
   );
 
   const uploadAttachment = useCallback(
     async (file: File) => {
       if (!todoId) return;
-      await api.uploadAttachment(todoId, file);
-      await refresh();
-      toast('Attachment uploaded', { description: file.name, variant: 'success' });
+      try {
+        await api.uploadAttachment(todoId, file);
+        await refresh();
+        toast('Attachment uploaded', { description: file.name, variant: 'success' });
+      } catch (err) {
+        toast('Failed to upload attachment', {
+          description: getErrorMessage(err),
+          variant: 'danger',
+        });
+      }
     },
     [todoId, refresh, toast]
   );
@@ -202,9 +328,16 @@ export function useTodoDetail(todoId: string | null) {
   const deleteAttachment = useCallback(
     async (attachmentId: string) => {
       if (!todoId) return;
-      await api.deleteAttachment(todoId, attachmentId);
-      await refresh();
-      toast('Attachment deleted');
+      try {
+        await api.deleteAttachment(todoId, attachmentId);
+        await refresh();
+        toast('Attachment deleted');
+      } catch (err) {
+        toast('Failed to delete attachment', {
+          description: getErrorMessage(err),
+          variant: 'danger',
+        });
+      }
     },
     [todoId, refresh, toast]
   );
@@ -216,6 +349,7 @@ export function useTodoDetail(todoId: string | null) {
     comments,
     activity,
     attachments,
+    errors,
     loading,
     refresh,
     addSubtask,

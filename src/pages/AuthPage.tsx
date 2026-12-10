@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
+import { useApiMode } from '../hooks/useApiMode';
 import { useAuth } from '../hooks/useAuth';
 import { AuthLayout } from '../layouts/AuthLayout';
-import { API_MODE } from '../lib/api';
+import { getErrorMessage } from '../lib/api';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 
 export function AuthPage() {
-  const { login, register, demoLogin } = useAuth();
+  const { isMock } = useApiMode();
+  const { login, register, demoLogin, sessionError, clearSessionError } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('alex@monotask.dev');
@@ -15,9 +17,12 @@ export function AuthPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const displayedError = error ?? sessionError;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    clearSessionError();
     try {
       setSubmitting(true);
       if (mode === 'login') {
@@ -26,7 +31,20 @@ export function AuthPage() {
         await register(name, email, password);
       }
     } catch (err) {
-      setError((err as Error).message);
+      setError(getErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDemoLogin = async () => {
+    setError(null);
+    clearSessionError();
+    try {
+      setSubmitting(true);
+      await demoLogin();
+    } catch (err) {
+      setError(getErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -91,9 +109,12 @@ export function AuthPage() {
             />
           </div>
 
-          {error && (
-            <p className="rounded-lg border border-status-danger/30 bg-status-danger/10 px-3 py-2 text-xs text-status-danger">
-              {error}
+          {displayedError && (
+            <p
+              role="alert"
+              className="break-words rounded-lg border border-status-danger/30 bg-status-danger/10 px-3 py-2 text-xs text-status-danger"
+            >
+              {displayedError}
             </p>
           )}
 
@@ -103,7 +124,7 @@ export function AuthPage() {
           </Button>
         </form>
 
-        {API_MODE === 'mock' && (
+        {isMock && (
           <div className="border-t border-line pt-4">
             <Button
               id="btn-demo-signin"
@@ -111,7 +132,8 @@ export function AuthPage() {
               variant="secondary"
               size="md"
               className="w-full"
-              onClick={demoLogin}
+              disabled={submitting}
+              onClick={handleDemoLogin}
             >
               <Sparkles className="h-3.5 w-3.5" />
               Enter Demo Workspace (Alex Rivera)
@@ -125,6 +147,7 @@ export function AuthPage() {
             type="button"
             onClick={() => {
               setError(null);
+              clearSessionError();
               setMode(mode === 'login' ? 'register' : 'login');
             }}
             className="font-semibold text-ink underline underline-offset-4"

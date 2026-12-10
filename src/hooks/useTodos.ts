@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api } from '../lib/api';
+import { api, getErrorMessage } from '../lib/api';
 import type {
   BulkActionInput,
   CreateTodoInput,
@@ -16,6 +16,7 @@ export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: 
   const [todos, setTodos] = useState<Todo[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
   const { toast } = useToast();
 
   const serializedFilters = useMemo(() => JSON.stringify(filters), [filters]);
@@ -23,6 +24,7 @@ export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: 
   const refresh = useCallback(async () => {
     try {
       setLoading(true);
+      setError(null);
       const parsed: TodoFilters = JSON.parse(serializedFilters);
       if (viewMode === 'trash') {
         const res = await api.getTrash();
@@ -55,7 +57,10 @@ export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: 
       setTodos(res.data);
       setTotal(res.meta.total);
     } catch (err) {
-      toast('Failed to load tasks', { description: (err as Error).message, variant: 'danger' });
+      setTodos([]);
+      setTotal(0);
+      setError(err);
+      toast('Failed to load tasks', { description: getErrorMessage(err), variant: 'danger' });
     } finally {
       setLoading(false);
     }
@@ -67,21 +72,31 @@ export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: 
 
   const createTodo = useCallback(
     async (input: CreateTodoInput) => {
-      const created = await api.createTodo(input);
-      await refresh();
-      toast('Task created', { description: created.title, variant: 'success' });
-      return created;
+      try {
+        const created = await api.createTodo(input);
+        await refresh();
+        toast('Task created', { description: created.title, variant: 'success' });
+        return created;
+      } catch (err) {
+        toast('Failed to create task', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
     },
     [refresh, toast]
   );
 
   const updateTodo = useCallback(
     async (id: string, input: UpdateTodoInput) => {
-      const updated = await api.updateTodo(id, input);
-      setTodos((prev) => prev.map((t) => (t.id === id ? updated : t)));
-      return updated;
+      try {
+        const updated = await api.updateTodo(id, input);
+        setTodos((prev) => prev.map((t) => (t.id === id ? updated : t)));
+        return updated;
+      } catch (err) {
+        toast('Failed to update task', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
     },
-    []
+    [toast]
   );
 
   const toggleTodo = useCallback(
@@ -100,7 +115,7 @@ export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: 
         }
         return res;
       } catch (err) {
-        toast('Unable to toggle task', { description: (err as Error).message, variant: 'warning' });
+        toast('Unable to toggle task', { description: getErrorMessage(err), variant: 'warning' });
         throw err;
       }
     },
@@ -109,110 +124,168 @@ export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: 
 
   const deleteTodo = useCallback(
     async (id: string) => {
-      await api.deleteTodo(id);
-      setTodos((prev) => prev.filter((t) => t.id !== id));
-      toast('Moved to trash');
+      try {
+        await api.deleteTodo(id);
+        setTodos((prev) => prev.filter((t) => t.id !== id));
+        toast('Moved to trash');
+      } catch (err) {
+        toast('Failed to delete task', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
     },
     [toast]
   );
 
   const restoreTodo = useCallback(
     async (id: string) => {
-      await api.restoreTodo(id);
-      setTodos((prev) => prev.filter((t) => t.id !== id));
-      toast('Task restored', { variant: 'success' });
+      try {
+        await api.restoreTodo(id);
+        setTodos((prev) => prev.filter((t) => t.id !== id));
+        toast('Task restored', { variant: 'success' });
+      } catch (err) {
+        toast('Failed to restore task', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
     },
     [toast]
   );
 
   const permanentDeleteTodo = useCallback(
     async (id: string) => {
-      await api.permanentDeleteTodo(id);
-      setTodos((prev) => prev.filter((t) => t.id !== id));
-      toast('Permanently deleted');
+      try {
+        await api.permanentDeleteTodo(id);
+        setTodos((prev) => prev.filter((t) => t.id !== id));
+        toast('Permanently deleted');
+      } catch (err) {
+        toast('Failed to permanently delete task', {
+          description: getErrorMessage(err),
+          variant: 'danger',
+        });
+        throw err;
+      }
     },
     [toast]
   );
 
   const emptyTrash = useCallback(async () => {
-    const res = await api.emptyTrash();
-    setTodos([]);
-    toast('Trash emptied', { description: `${res.deletedCount} tasks removed` });
+    try {
+      const res = await api.emptyTrash();
+      setTodos([]);
+      setTotal(0);
+      toast('Trash emptied', { description: `${res.deletedCount} tasks removed` });
+    } catch (err) {
+      toast('Failed to empty trash', { description: getErrorMessage(err), variant: 'danger' });
+      throw err;
+    }
   }, [toast]);
 
   const archiveTodo = useCallback(
     async (id: string) => {
-      await api.archiveTodo(id);
-      setTodos((prev) => prev.filter((t) => t.id !== id));
-      toast('Task archived');
+      try {
+        await api.archiveTodo(id);
+        setTodos((prev) => prev.filter((t) => t.id !== id));
+        toast('Task archived');
+      } catch (err) {
+        toast('Failed to archive task', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
     },
     [toast]
   );
 
   const unarchiveTodo = useCallback(
     async (id: string) => {
-      await api.unarchiveTodo(id);
-      setTodos((prev) => prev.filter((t) => t.id !== id));
-      toast('Task unarchived', { variant: 'success' });
+      try {
+        await api.unarchiveTodo(id);
+        setTodos((prev) => prev.filter((t) => t.id !== id));
+        toast('Task unarchived', { variant: 'success' });
+      } catch (err) {
+        toast('Failed to unarchive task', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
     },
     [toast]
   );
 
   const snoozeTodo = useCallback(
     async (id: string, duration: '1h' | '1d' | '3d' | '1w') => {
-      const updated = await api.snoozeTodo(id, { duration });
-      setTodos((prev) => prev.map((t) => (t.id === id ? updated : t)));
-      toast('Task snoozed', { description: `Deferred by ${duration}` });
-      return updated;
+      try {
+        const updated = await api.snoozeTodo(id, { duration });
+        setTodos((prev) => prev.map((t) => (t.id === id ? updated : t)));
+        toast('Task snoozed', { description: `Deferred by ${duration}` });
+        return updated;
+      } catch (err) {
+        toast('Failed to snooze task', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
     },
     [toast]
   );
 
   const assignTodo = useCallback(
     async (id: string, assigneeId: string | null) => {
-      const updated = await api.assignTodo(id, assigneeId);
-      setTodos((prev) => prev.map((t) => (t.id === id ? updated : t)));
-      toast(assigneeId ? 'Task assigned' : 'Task unassigned');
-      return updated;
+      try {
+        const updated = await api.assignTodo(id, assigneeId);
+        setTodos((prev) => prev.map((t) => (t.id === id ? updated : t)));
+        toast(assigneeId ? 'Task assigned' : 'Task unassigned');
+        return updated;
+      } catch (err) {
+        toast('Failed to assign task', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
     },
     [toast]
   );
 
   const bulkAction = useCallback(
     async (input: BulkActionInput) => {
-      const res = await api.bulkAction(input);
-      await refresh();
-      if (res.failed.length > 0) {
-        toast(`${res.succeeded.length} updated, ${res.failed.length} failed`, {
-          description: res.failed[0]?.reason,
-          variant: 'warning',
-        });
-      } else {
-        toast(`${res.succeeded.length} tasks updated`, { variant: 'success' });
+      try {
+        const res = await api.bulkAction(input);
+        await refresh();
+        if (res.failed.length > 0) {
+          toast(`${res.succeeded.length} updated, ${res.failed.length} failed`, {
+            description: res.failed[0]?.reason,
+            variant: 'warning',
+          });
+        } else {
+          toast(`${res.succeeded.length} tasks updated`, { variant: 'success' });
+        }
+        return res;
+      } catch (err) {
+        toast('Bulk action failed', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
       }
-      return res;
     },
     [refresh, toast]
   );
 
   const exportTodos = useCallback(
     async (format: 'json' | 'csv' | 'ics') => {
-      const file = await api.exportTodos(format, filters);
-      downloadTextFile(file.content, file.fileName, file.mimeType);
-      toast('Export downloaded', { description: file.fileName, variant: 'success' });
+      try {
+        const file = await api.exportTodos(format, filters);
+        downloadTextFile(file.content, file.fileName, file.mimeType);
+        toast('Export downloaded', { description: file.fileName, variant: 'success' });
+      } catch (err) {
+        toast('Export failed', { description: getErrorMessage(err), variant: 'danger' });
+      }
     },
     [filters, toast]
   );
 
   const importTodos = useCallback(
     async (items: CreateTodoInput[]) => {
-      const res = await api.importTodos(items);
-      await refresh();
-      toast(`Imported ${res.importedCount} tasks`, {
-        description: res.errors.length ? `${res.errors.length} rows skipped` : undefined,
-        variant: 'success',
-      });
-      return res;
+      try {
+        const res = await api.importTodos(items);
+        await refresh();
+        toast(`Imported ${res.importedCount} tasks`, {
+          description: res.errors.length ? `${res.errors.length} rows skipped` : undefined,
+          variant: 'success',
+        });
+        return res;
+      } catch (err) {
+        toast('Import failed', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
     },
     [refresh, toast]
   );
@@ -221,6 +294,7 @@ export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: 
     todos,
     total,
     loading,
+    error,
     refresh,
     createTodo,
     updateTodo,

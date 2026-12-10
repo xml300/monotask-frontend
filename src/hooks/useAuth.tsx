@@ -1,63 +1,101 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, getStoredToken, setStoredToken } from '../lib/api';
+import { api, getErrorMessage, getStoredToken, isApiError, setStoredToken } from '../lib/api';
 import type { User } from '../lib/types';
+import { useApiMode } from './useApiMode';
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
+  sessionError: string | null;
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => void;
   demoLogin: () => Promise<void>;
+  clearSessionError: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const { mode } = useApiMode();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionError, setSessionError] = useState<string | null>(null);
 
   useEffect(() => {
-    const token = getStoredToken();
+    let cancelled = false;
+    setLoading(true);
+    setSessionError(null);
+    setUser(null);
+
+    const token = getStoredToken(mode);
     if (!token) {
       setLoading(false);
       return;
     }
+
     api
       .me()
-      .then((res) => setUser(res.user))
-      .catch(() => {
-        setStoredToken(null);
+      .then((res) => {
+        if (!cancelled) setUser(res.user);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (isApiError(err) && err.status === 401) {
+          setStoredToken(null, mode);
+        } else {
+          setSessionError(getErrorMessage(err, 'Failed to verify session'));
+        }
         setUser(null);
       })
-      .finally(() => setLoading(false));
-  }, []);
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await api.login({ email, password });
-    setStoredToken(res.token);
-    setUser(res.user);
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [mode]);
 
-  const register = useCallback(async (name: string, email: string, password: string) => {
-    const res = await api.register({ name, email, password });
-    setStoredToken(res.token);
-    setUser(res.user);
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string) => {
+      setSessionError(null);
+      const res = await api.login({ email, password });
+      setStoredToken(res.token, mode);
+      setUser(res.user);
+    },
+    [mode]
+  );
+
+  const register = useCallback(
+    async (name: string, email: string, password: string) => {
+      setSessionError(null);
+      const res = await api.register({ name, email, password });
+      setStoredToken(res.token, mode);
+      setUser(res.user);
+    },
+    [mode]
+  );
 
   const demoLogin = useCallback(async () => {
+    setSessionError(null);
     const res = await api.login({ email: 'alex@monotask.dev', password: 'password123' });
-    setStoredToken(res.token);
+    setStoredToken(res.token, mode);
     setUser(res.user);
-  }, []);
+  }, [mode]);
 
   const logout = useCallback(() => {
-    setStoredToken(null);
+    setStoredToken(null, mode);
     setUser(null);
-  }, []);
+    setSessionError(null);
+  }, [mode]);
+
+  const clearSessionError = useCallback(() => setSessionError(null), []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, demoLogin }}>
+    <AuthContext.Provider
+      value={{ user, loading, sessionError, login, register, logout, demoLogin, clearSessionError }}
+    >
       {children}
     </AuthContext.Provider>
   );

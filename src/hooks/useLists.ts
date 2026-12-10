@@ -1,21 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { api, getErrorMessage } from '../lib/api';
 import type { List, ListMember } from '../lib/types';
 import { useToast } from './useToast';
 
 export function useLists(enabled = true) {
   const [lists, setLists] = useState<List[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
   const { toast } = useToast();
 
   const refresh = useCallback(async () => {
-    if (!enabled) return;
+    if (!enabled) {
+      setLists([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
+      setError(null);
       const data = await api.getLists();
       setLists(data);
     } catch (err) {
-      toast('Failed to load lists', { description: (err as Error).message, variant: 'danger' });
+      setError(err);
+      toast('Failed to load lists', { description: getErrorMessage(err), variant: 'danger' });
     } finally {
       setLoading(false);
     }
@@ -27,52 +35,71 @@ export function useLists(enabled = true) {
 
   const createList = useCallback(
     async (input: { name: string; color?: string | null; icon?: string | null }) => {
-      const created = await api.createList(input);
-      setLists((prev) => [...prev, created]);
-      toast('List created', { description: created.name, variant: 'success' });
-      return created;
+      try {
+        const created = await api.createList(input);
+        setLists((prev) => [...prev, created]);
+        toast('List created', { description: created.name, variant: 'success' });
+        return created;
+      } catch (err) {
+        toast('Failed to create list', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
     },
     [toast]
   );
 
   const updateList = useCallback(
     async (listId: string, input: { name?: string; color?: string | null; icon?: string | null }) => {
-      const updated = await api.updateList(listId, input);
-      setLists((prev) => prev.map((l) => (l.id === listId ? { ...l, ...updated } : l)));
-      toast('List updated', { variant: 'success' });
-      return updated;
+      try {
+        const updated = await api.updateList(listId, input);
+        setLists((prev) => prev.map((l) => (l.id === listId ? { ...l, ...updated } : l)));
+        toast('List updated', { variant: 'success' });
+        return updated;
+      } catch (err) {
+        toast('Failed to update list', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
     },
     [toast]
   );
 
   const deleteList = useCallback(
     async (listId: string, deleteTodos = false) => {
-      await api.deleteList(listId, deleteTodos);
-      setLists((prev) => prev.filter((l) => l.id !== listId));
-      toast('List deleted');
+      try {
+        await api.deleteList(listId, deleteTodos);
+        setLists((prev) => prev.filter((l) => l.id !== listId));
+        toast('List deleted');
+      } catch (err) {
+        toast('Failed to delete list', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
     },
     [toast]
   );
 
-  return { lists, loading, refresh, createList, updateList, deleteList };
+  return { lists, loading, error, refresh, createList, updateList, deleteList };
 }
 
 export function useListMembers(listId: string | null) {
   const [members, setMembers] = useState<ListMember[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<unknown>(null);
   const { toast } = useToast();
 
   const refresh = useCallback(async () => {
     if (!listId) {
       setMembers([]);
+      setError(null);
       return;
     }
     try {
       setLoading(true);
+      setError(null);
       const data = await api.getListMembers(listId);
       setMembers(data);
     } catch (err) {
-      toast('Failed to load members', { description: (err as Error).message, variant: 'danger' });
+      setError(err);
+      toast('Failed to load members', { description: getErrorMessage(err), variant: 'danger' });
     } finally {
       setLoading(false);
     }
@@ -85,10 +112,15 @@ export function useListMembers(listId: string | null) {
   const addMember = useCallback(
     async (email: string, role: 'editor' | 'viewer') => {
       if (!listId) return;
-      const added = await api.addListMember(listId, { email, role });
-      setMembers((prev) => [...prev, added]);
-      toast('Member added', { description: `${email} (${role})`, variant: 'success' });
-      return added;
+      try {
+        const added = await api.addListMember(listId, { email, role });
+        setMembers((prev) => [...prev, added]);
+        toast('Member added', { description: `${email} (${role})`, variant: 'success' });
+        return added;
+      } catch (err) {
+        toast('Failed to add member', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
     },
     [listId, toast]
   );
@@ -96,9 +128,13 @@ export function useListMembers(listId: string | null) {
   const updateMemberRole = useCallback(
     async (userId: string, role: 'editor' | 'viewer') => {
       if (!listId) return;
-      const updated = await api.updateListMember(listId, userId, role);
-      setMembers((prev) => prev.map((m) => (m.userId === userId ? { ...m, role: updated.role } : m)));
-      toast('Role updated', { variant: 'success' });
+      try {
+        const updated = await api.updateListMember(listId, userId, role);
+        setMembers((prev) => prev.map((m) => (m.userId === userId ? { ...m, role: updated.role } : m)));
+        toast('Role updated', { variant: 'success' });
+      } catch (err) {
+        toast('Failed to update role', { description: getErrorMessage(err), variant: 'danger' });
+      }
     },
     [listId, toast]
   );
@@ -106,12 +142,16 @@ export function useListMembers(listId: string | null) {
   const removeMember = useCallback(
     async (userId: string) => {
       if (!listId) return;
-      await api.removeListMember(listId, userId);
-      setMembers((prev) => prev.filter((m) => m.userId !== userId));
-      toast('Member removed');
+      try {
+        await api.removeListMember(listId, userId);
+        setMembers((prev) => prev.filter((m) => m.userId !== userId));
+        toast('Member removed');
+      } catch (err) {
+        toast('Failed to remove member', { description: getErrorMessage(err), variant: 'danger' });
+      }
     },
     [listId, toast]
   );
 
-  return { members, loading, refresh, addMember, updateMemberRole, removeMember };
+  return { members, loading, error, refresh, addMember, updateMemberRole, removeMember };
 }

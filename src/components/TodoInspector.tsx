@@ -19,6 +19,7 @@ import { formatBytes, formatDateTime, formatDuration, formatTimerClock } from '.
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Checkbox } from './ui/Checkbox';
+import { ErrorState } from './ui/ErrorState';
 import { Input, Textarea } from './ui/Input';
 import { Select, type SelectOption } from './ui/Select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/Tabs';
@@ -59,6 +60,8 @@ export function TodoInspector({
     comments,
     activity,
     attachments,
+    errors,
+    loading,
     refresh,
     addSubtask,
     toggleSubtask,
@@ -178,9 +181,18 @@ export function TodoInspector({
             </div>
 
             {/* Body */}
-            {!todo ? (
+            {loading && !todo ? (
               <div className="flex flex-1 items-center justify-center text-sm text-ink-muted">
                 Loading task...
+              </div>
+            ) : errors.detail || !todo ? (
+              <div className="flex flex-1 items-center justify-center p-5">
+                <ErrorState
+                  title="Could not load task details"
+                  error={errors.detail ?? 'Task not found'}
+                  onRetry={refresh}
+                  className="w-full"
+                />
               </div>
             ) : (
               <div className="flex-1 overflow-y-auto px-5 py-5">
@@ -373,7 +385,16 @@ export function TodoInspector({
                         )}
                       </div>
 
-                      {timeEntries.length > 0 && (
+                      {errors.timeEntries ? (
+                        <div className="mt-3 border-t border-line pt-3">
+                          <ErrorState
+                            compact
+                            title="Could not load time entries"
+                            error={errors.timeEntries}
+                            onRetry={refresh}
+                          />
+                        </div>
+                      ) : timeEntries.length > 0 && (
                         <div className="mt-3 space-y-1.5 border-t border-line pt-3">
                           {timeEntries.map((entry) => (
                             <div
@@ -495,26 +516,35 @@ export function TodoInspector({
                         </Button>
                       </div>
 
-                      {reminders.map((r) => (
-                        <div
-                          key={r.id}
-                          className="flex items-center justify-between rounded-lg border border-line px-3 py-2 text-xs"
-                        >
-                          <span>
-                            {formatDateTime(r.remindAt)}{' '}
-                            <Badge variant="default" className="ml-1 uppercase">
-                              {r.channel}
-                            </Badge>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => deleteReminder(r.id)}
-                            className="text-ink-muted hover:text-status-danger"
+                      {errors.reminders ? (
+                        <ErrorState
+                          compact
+                          title="Could not load reminders"
+                          error={errors.reminders}
+                          onRetry={refresh}
+                        />
+                      ) : (
+                        reminders.map((r) => (
+                          <div
+                            key={r.id}
+                            className="flex items-center justify-between rounded-lg border border-line px-3 py-2 text-xs"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ))}
+                            <span>
+                              {formatDateTime(r.remindAt)}{' '}
+                              <Badge variant="default" className="ml-1 uppercase">
+                                {r.channel}
+                              </Badge>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => deleteReminder(r.id)}
+                              className="text-ink-muted hover:text-status-danger"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))
+                      )}
                     </section>
                   </TabsContent>
 
@@ -549,26 +579,35 @@ export function TodoInspector({
                         </Button>
                       </div>
 
-                      {attachments.map((att) => (
-                        <div
-                          key={att.id}
-                          className="flex items-center justify-between rounded-lg border border-line px-3 py-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate font-medium text-ink">{att.fileName}</p>
-                            <p className="font-mono text-[10px] text-ink-muted">
-                              {formatBytes(att.sizeBytes)}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => deleteAttachment(att.id)}
-                            className="text-ink-muted hover:text-status-danger"
+                      {errors.attachments ? (
+                        <ErrorState
+                          compact
+                          title="Could not load attachments"
+                          error={errors.attachments}
+                          onRetry={refresh}
+                        />
+                      ) : (
+                        attachments.map((att) => (
+                          <div
+                            key={att.id}
+                            className="flex items-center justify-between rounded-lg border border-line px-3 py-2 text-xs"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ))}
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-ink">{att.fileName}</p>
+                              <p className="font-mono text-[10px] text-ink-muted">
+                                {formatBytes(att.sizeBytes)}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => deleteAttachment(att.id)}
+                              className="text-ink-muted hover:text-status-danger"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))
+                      )}
                     </section>
 
                     {/* Comments */}
@@ -595,33 +634,42 @@ export function TodoInspector({
                         </Button>
                       </form>
 
-                      <div className="space-y-2">
-                        {comments.map((c) => (
-                          <div
-                            key={c.id}
-                            className="rounded-lg border border-line bg-surface-subtle/50 p-3 text-xs"
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="font-semibold text-ink">
-                                {c.author?.name || 'User'}
-                              </span>
-                              <div className="flex items-center gap-2">
-                                <span className="text-[11px] text-ink-muted">
-                                  {formatDateTime(c.createdAt)}
+                      {errors.comments ? (
+                        <ErrorState
+                          compact
+                          title="Could not load comments"
+                          error={errors.comments}
+                          onRetry={refresh}
+                        />
+                      ) : (
+                        <div className="space-y-2">
+                          {comments.map((c) => (
+                            <div
+                              key={c.id}
+                              className="rounded-lg border border-line bg-surface-subtle/50 p-3 text-xs"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="font-semibold text-ink">
+                                  {c.author?.name || 'User'}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => deleteComment(c.id)}
-                                  className="text-ink-muted hover:text-status-danger"
-                                >
-                                  <Trash2 className="h-3 w-3" />
-                                </button>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[11px] text-ink-muted">
+                                    {formatDateTime(c.createdAt)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteComment(c.id)}
+                                    className="text-ink-muted hover:text-status-danger"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
                               </div>
+                              <p className="mt-1.5 text-ink-secondary">{c.body}</p>
                             </div>
-                            <p className="mt-1.5 text-ink-secondary">{c.body}</p>
-                          </div>
-                        ))}
-                      </div>
+                          ))}
+                        </div>
+                      )}
                     </section>
 
                     {/* Activity Log */}
@@ -629,17 +677,26 @@ export function TodoInspector({
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
                         Activity Log
                       </h3>
-                      <div className="space-y-1.5 border-l border-line pl-3">
-                        {activity.map((a) => (
-                          <div key={a.id} className="text-xs text-ink-secondary">
-                            <span className="font-medium text-ink">{a.actor?.name || 'User'}</span>{' '}
-                            <span className="font-mono text-[11px]">{a.action}</span> ·{' '}
-                            <span className="text-[11px] text-ink-muted">
-                              {formatDateTime(a.createdAt)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
+                      {errors.activity ? (
+                        <ErrorState
+                          compact
+                          title="Could not load activity log"
+                          error={errors.activity}
+                          onRetry={refresh}
+                        />
+                      ) : (
+                        <div className="space-y-1.5 border-l border-line pl-3">
+                          {activity.map((a) => (
+                            <div key={a.id} className="text-xs text-ink-secondary">
+                              <span className="font-medium text-ink">{a.actor?.name || 'User'}</span>{' '}
+                              <span className="font-mono text-[11px]">{a.action}</span> ·{' '}
+                              <span className="text-[11px] text-ink-muted">
+                                {formatDateTime(a.createdAt)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </section>
                   </TabsContent>
                 </Tabs>

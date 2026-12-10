@@ -27,25 +27,37 @@ import { createHttpTransport } from './httpTransport';
 import { createMockTransport, resetMockDb } from './mockTransport';
 import {
   ApiError,
+  getApiMode,
+  getErrorMessage,
   getStoredToken,
+  isApiError,
+  setApiMode,
   setStoredToken,
+  subscribeApiMode,
+  type ApiErrorCode,
+  type ApiMode,
   type ApiTransport,
 } from './transport';
 
-export type ApiMode = 'mock' | 'http';
+export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL || '/api';
 
-export const API_MODE: ApiMode =
-  (import.meta.env.VITE_API_MODE as ApiMode | undefined) === 'http' ? 'http' : 'mock';
+const mockTransport = createMockTransport();
+const httpTransport = createHttpTransport(API_BASE_URL);
 
-export const API_BASE_URL: string =
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api';
+function activeTransport(): ApiTransport {
+  return getApiMode() === 'http' ? httpTransport : mockTransport;
+}
 
 /**
- * Swappable HTTP/Mock transport implementing .get(), .post(), .patch(), .delete().
- * Switching to the real backend only swaps this single transport.
+ * Dynamic swappable HTTP/Mock transport implementing .get(), .post(), .patch(), .delete().
+ * Toggling mock mode at runtime immediately routes all API calls to the chosen transport.
  */
-export const transport: ApiTransport =
-  API_MODE === 'http' ? createHttpTransport(API_BASE_URL) : createMockTransport();
+export const transport: ApiTransport = {
+  get: (path, options) => activeTransport().get(path, options),
+  post: (path, body, options) => activeTransport().post(path, body, options),
+  patch: (path, body, options) => activeTransport().patch(path, body, options),
+  delete: (path, options) => activeTransport().delete(path, options),
+};
 
 export const api: TodoApiClient & ApiTransport = {
   // Raw REST verb methods (available directly on api.get / post / patch / delete)
@@ -286,5 +298,15 @@ export const api: TodoApiClient & ApiTransport = {
     transport.get<TimeStatsBreakdown>('/stats/time', { params: { groupBy } }),
 };
 
-export { ApiError, getStoredToken, setStoredToken, resetMockDb };
-export type { ApiTransport };
+export {
+  ApiError,
+  getApiMode,
+  getErrorMessage,
+  getStoredToken,
+  isApiError,
+  resetMockDb,
+  setApiMode,
+  setStoredToken,
+  subscribeApiMode,
+};
+export type { ApiErrorCode, ApiMode, ApiTransport };

@@ -8,6 +8,7 @@ import { FilterBar } from '../components/FilterBar';
 import { TodoInspector } from '../components/TodoInspector';
 import { TodoRow } from '../components/TodoRow';
 import { Button } from '../components/ui/Button';
+import { ErrorState } from '../components/ui/ErrorState';
 import { Input } from '../components/ui/Input';
 
 interface TasksPageProps {
@@ -46,6 +47,8 @@ export function TasksPage({
     todos,
     total,
     loading,
+    error,
+    refresh,
     createTodo,
     updateTodo,
     toggleTodo,
@@ -75,9 +78,13 @@ export function TasksPage({
       title: quickTitle.trim(),
       listId: viewMode === 'list' && activeList ? activeList.id : null,
     };
-    await createTodo(payload);
-    setQuickTitle('');
-    onTodosMutated();
+    try {
+      await createTodo(payload);
+      setQuickTitle('');
+      onTodosMutated();
+    } catch {
+      // toast handled in useTodos
+    }
   };
 
   const toggleSelect = (id: string) => {
@@ -85,9 +92,22 @@ export function TasksPage({
   };
 
   const handleBulk = async (action: BulkActionType) => {
-    await bulkAction({ ids: selectedIds, action });
-    setSelectedIds([]);
-    onTodosMutated();
+    try {
+      await bulkAction({ ids: selectedIds, action });
+      setSelectedIds([]);
+      onTodosMutated();
+    } catch {
+      // toast handled in useTodos
+    }
+  };
+
+  const runMutation = async (fn: () => Promise<unknown>, notifyLists = true) => {
+    try {
+      await fn();
+      if (notifyLists) onTodosMutated();
+    } catch {
+      // toast handled in useTodos
+    }
   };
 
   const isTrash = viewMode === 'trash';
@@ -118,10 +138,7 @@ export function TasksPage({
             <Button
               variant="danger"
               size="md"
-              onClick={async () => {
-                await emptyTrash();
-                onTodosMutated();
-              }}
+              onClick={() => runMutation(() => emptyTrash())}
             >
               <Trash2 className="h-3.5 w-3.5" />
               Empty Trash
@@ -158,10 +175,7 @@ export function TasksPage({
           filters={filters}
           onChange={setFilters}
           onExport={exportTodos}
-          onImport={async (items) => {
-            await importTodos(items);
-            onTodosMutated();
-          }}
+          onImport={(items) => runMutation(() => importTodos(items))}
         />
       )}
 
@@ -176,6 +190,12 @@ export function TasksPage({
               />
             ))}
           </div>
+        ) : error ? (
+          <ErrorState
+            title="Could not load tasks"
+            error={error}
+            onRetry={refresh}
+          />
         ) : todos.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line py-16 text-center">
             <CheckCircle2 className="h-8 w-8 text-ink-muted" />
@@ -197,29 +217,14 @@ export function TasksPage({
                 isArchived={isArchived}
                 selected={selectedIds.includes(todo.id)}
                 onSelectToggle={toggleSelect}
-                onToggleComplete={async (id) => {
-                  await toggleTodo(id);
-                  onTodosMutated();
-                }}
+                onToggleComplete={(id) => runMutation(() => toggleTodo(id))}
                 onInspect={(id) => setInspectedId(id)}
-                onSnooze={snoozeTodo}
-                onArchive={async (id) => {
-                  await archiveTodo(id);
-                  onTodosMutated();
-                }}
-                onUnarchive={async (id) => {
-                  await unarchiveTodo(id);
-                  onTodosMutated();
-                }}
-                onDelete={async (id) => {
-                  await deleteTodo(id);
-                  onTodosMutated();
-                }}
-                onRestore={async (id) => {
-                  await restoreTodo(id);
-                  onTodosMutated();
-                }}
-                onPermanentDelete={permanentDeleteTodo}
+                onSnooze={(id, duration) => runMutation(() => snoozeTodo(id, duration), false)}
+                onArchive={(id) => runMutation(() => archiveTodo(id))}
+                onUnarchive={(id) => runMutation(() => unarchiveTodo(id))}
+                onDelete={(id) => runMutation(() => deleteTodo(id))}
+                onRestore={(id) => runMutation(() => restoreTodo(id))}
+                onPermanentDelete={(id) => runMutation(() => permanentDeleteTodo(id), false)}
               />
             ))}
           </AnimatePresence>
@@ -237,14 +242,8 @@ export function TasksPage({
         allTodos={todos}
         lists={lists}
         onClose={() => setInspectedId(null)}
-        onUpdateTodo={async (id, input) => {
-          await updateTodo(id, input);
-          onTodosMutated();
-        }}
-        onToggleTodo={async (id) => {
-          await toggleTodo(id);
-          onTodosMutated();
-        }}
+        onUpdateTodo={(id, input) => runMutation(() => updateTodo(id, input))}
+        onToggleTodo={(id) => runMutation(() => toggleTodo(id))}
       />
     </div>
   );

@@ -18,12 +18,15 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { ApiModeToggle } from '../components/ApiModeToggle';
+import { Button } from '../components/ui/Button';
+import { ErrorState } from '../components/ui/ErrorState';
+import { useApiMode } from '../hooks/useApiMode';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../hooks/useTheme';
-import { API_MODE, resetMockDb } from '../lib/api';
+import { resetMockDb } from '../lib/api';
 import type { List } from '../lib/types';
 import { cn } from '../lib/utils';
-import { Button } from '../components/ui/Button';
 
 export type NavSection =
   | { type: 'view'; view: 'all' | 'inbox' | 'today' | 'overdue' | 'archived' | 'trash' }
@@ -34,6 +37,8 @@ interface AppLayoutProps {
   activeNav: NavSection;
   onSelectNav: (nav: NavSection) => void;
   lists: List[];
+  listsError?: unknown;
+  onRetryLists?: () => void;
   onOpenNewTodo: () => void;
   onOpenNewList: () => void;
   onManageListMembers: (list: List) => void;
@@ -44,11 +49,14 @@ export function AppLayout({
   activeNav,
   onSelectNav,
   lists,
+  listsError,
+  onRetryLists,
   onOpenNewTodo,
   onOpenNewList,
   onManageListMembers,
   children,
 }: AppLayoutProps) {
+  const { isMock } = useApiMode();
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -83,7 +91,7 @@ export function AppLayout({
             <div>
               <p className="text-sm font-semibold leading-none tracking-tight text-ink">MonoTask</p>
               <p className="mt-1 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                {API_MODE} mode
+                {isMock ? 'mock mode' : 'live api'}
               </p>
             </div>
           </div>
@@ -161,58 +169,67 @@ export function AppLayout({
               <Plus className="h-3.5 w-3.5" />
             </button>
           </div>
-          <div className="space-y-0.5">
-            {lists.map((list) => {
-              const active = isSelected({ type: 'list', listId: list.id });
-              return (
-                <div
-                  key={list.id}
-                  className={cn(
-                    'group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-sm transition-colors',
-                    active
-                      ? 'bg-ink text-surface'
-                      : 'text-ink-secondary hover:bg-surface hover:text-ink'
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleSelect({ type: 'list', listId: list.id })}
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left font-medium"
-                  >
-                    <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                    <span className="truncate">{list.name}</span>
-                  </button>
-                  <div className="flex items-center gap-1">
-                    {typeof list.todoCount === 'number' && list.todoCount > 0 && (
-                      <span
-                        className={cn(
-                          'font-mono text-[11px]',
-                          active ? 'text-surface/75' : 'text-ink-muted'
-                        )}
-                      >
-                        {list.todoCount}
-                      </span>
+          {listsError ? (
+            <ErrorState
+              compact
+              title="Lists unavailable"
+              error={listsError}
+              onRetry={onRetryLists}
+            />
+          ) : (
+            <div className="space-y-0.5">
+              {lists.map((list) => {
+                const active = isSelected({ type: 'list', listId: list.id });
+                return (
+                  <div
+                    key={list.id}
+                    className={cn(
+                      'group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-sm transition-colors',
+                      active
+                        ? 'bg-ink text-surface'
+                        : 'text-ink-secondary hover:bg-surface hover:text-ink'
                     )}
+                  >
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onManageListMembers(list);
-                      }}
-                      title="Manage members"
-                      aria-label={`Manage members of ${list.name}`}
-                      className={cn(
-                        'rounded p-1 opacity-0 transition-opacity group-hover:opacity-100',
-                        active ? 'hover:bg-surface/15' : 'hover:bg-surface-subtle'
-                      )}
+                      onClick={() => handleSelect({ type: 'list', listId: list.id })}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left font-medium"
                     >
-                      <Users className="h-3 w-3" />
+                      <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                      <span className="truncate">{list.name}</span>
                     </button>
+                    <div className="flex items-center gap-1">
+                      {typeof list.todoCount === 'number' && list.todoCount > 0 && (
+                        <span
+                          className={cn(
+                            'font-mono text-[11px]',
+                            active ? 'text-surface/75' : 'text-ink-muted'
+                          )}
+                        >
+                          {list.todoCount}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onManageListMembers(list);
+                        }}
+                        title="Manage members"
+                        aria-label={`Manage members of ${list.name}`}
+                        className={cn(
+                          'rounded p-1 opacity-0 transition-opacity group-hover:opacity-100',
+                          active ? 'hover:bg-surface/15' : 'hover:bg-surface-subtle'
+                        )}
+                      >
+                        <Users className="h-3 w-3" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="border-t border-line pt-3">
@@ -246,7 +263,8 @@ export function AppLayout({
       </div>
 
       <div className="mt-4 space-y-2 border-t border-line pt-3">
-        {API_MODE === 'mock' && (
+        <ApiModeToggle variant="sidebar" />
+        {isMock && (
           <button
             type="button"
             onClick={() => {
@@ -329,7 +347,10 @@ export function AppLayout({
           >
             <Menu className="h-4 w-4" />
           </button>
-          <span className="text-sm font-semibold tracking-tight">MonoTask</span>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold tracking-tight">MonoTask</span>
+            <ApiModeToggle variant="pill" />
+          </div>
           <Button size="sm" onClick={onOpenNewTodo}>
             <Plus className="h-3.5 w-3.5" />
             Task

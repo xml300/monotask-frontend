@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import { ApiModeProvider, useApiMode } from './hooks/useApiMode';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { useLists } from './hooks/useLists';
-import { ToastProvider } from './hooks/useToast';
+import { ToastProvider, useToast } from './hooks/useToast';
 import { AppLayout, type NavSection } from './layouts/AppLayout';
-import { api } from './lib/api';
+import { api, getErrorMessage } from './lib/api';
 import type { CreateTodoInput, List } from './lib/types';
 import { CreateTodoModal } from './components/CreateTodoModal';
 import { CreateListModal, ManageMembersModal } from './components/ListModals';
@@ -12,8 +13,16 @@ import { StatsPage } from './pages/StatsPage';
 import { TasksPage } from './pages/TasksPage';
 
 function WorkspaceShell() {
+  const { mode } = useApiMode();
   const { user, loading } = useAuth();
-  const { lists, refresh: refreshLists, createList, deleteList } = useLists(Boolean(user));
+  const { toast } = useToast();
+  const {
+    lists,
+    error: listsError,
+    refresh: refreshLists,
+    createList,
+    deleteList,
+  } = useLists(Boolean(user));
   const [activeNav, setActiveNav] = useState<NavSection>({ type: 'view', view: 'all' });
   const [newTodoOpen, setNewTodoOpen] = useState(false);
   const [newListOpen, setNewListOpen] = useState(false);
@@ -36,9 +45,15 @@ function WorkspaceShell() {
     activeNav.type === 'list' ? lists.find((l) => l.id === activeNav.listId) : undefined;
 
   const handleCreateTodo = async (input: CreateTodoInput) => {
-    await api.createTodo(input);
-    setTasksKey((k) => k + 1);
-    refreshLists();
+    try {
+      const created = await api.createTodo(input);
+      setTasksKey((k) => k + 1);
+      refreshLists();
+      toast('Task created', { description: created.title, variant: 'success' });
+    } catch (err) {
+      toast('Failed to create task', { description: getErrorMessage(err), variant: 'danger' });
+      throw err;
+    }
   };
 
   return (
@@ -46,15 +61,17 @@ function WorkspaceShell() {
       activeNav={activeNav}
       onSelectNav={setActiveNav}
       lists={lists}
+      listsError={listsError}
+      onRetryLists={refreshLists}
       onOpenNewTodo={() => setNewTodoOpen(true)}
       onOpenNewList={() => setNewListOpen(true)}
       onManageListMembers={(l) => setManagingList(l)}
     >
       {activeNav.type === 'stats' ? (
-        <StatsPage />
+        <StatsPage key={`stats-${mode}`} />
       ) : (
         <TasksPage
-          key={`${JSON.stringify(activeNav)}-${tasksKey}`}
+          key={`${mode}-${JSON.stringify(activeNav)}-${tasksKey}`}
           viewMode={activeNav.type === 'list' ? 'list' : activeNav.view}
           activeList={activeList}
           lists={lists}
@@ -92,12 +109,19 @@ function WorkspaceShell() {
   );
 }
 
+function ModeKeyedWorkspace() {
+  const { mode } = useApiMode();
+  return <WorkspaceShell key={mode} />;
+}
+
 export default function App() {
   return (
     <ToastProvider>
-      <AuthProvider>
-        <WorkspaceShell />
-      </AuthProvider>
+      <ApiModeProvider>
+        <AuthProvider>
+          <ModeKeyedWorkspace />
+        </AuthProvider>
+      </ApiModeProvider>
     </ToastProvider>
   );
 }

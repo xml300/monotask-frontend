@@ -42,6 +42,7 @@ export function CreateTodoModal({
   const [tagsRaw, setTagsRaw] = useState('');
   const [recurrenceFreq, setRecurrenceFreq] = useState<RecurrenceFrequency | ''>('');
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const listOptions: SelectOption[] = [
     { value: '', label: 'Inbox (Personal)' },
@@ -51,6 +52,7 @@ export function CreateTodoModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+    setError(null);
     try {
       setSubmitting(true);
       await onSubmit({
@@ -73,13 +75,21 @@ export function CreateTodoModal({
       setDueDate('');
       setRecurrenceFreq('');
       onOpenChange(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create task');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setError(null);
+        onOpenChange(next);
+      }}
+    >
       <DialogContent title="New Task" description="Add a task with priority, tags, due date, or recurrence.">
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>
@@ -174,6 +184,15 @@ export function CreateTodoModal({
               onChange={(e) => setTagsRaw(e.target.value)}
             />
           </div>
+
+          {error && (
+            <p
+              role="alert"
+              className="break-words rounded-lg border border-status-danger/30 bg-status-danger/10 px-3 py-2 text-xs text-status-danger"
+            >
+              {error}
+            </p>
+          )}
 
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
