@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Trash2, UserPlus } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
 import { useListMembers } from '../hooks/useLists';
 import { getErrorMessage } from '../lib/api';
 import type { List } from '../lib/types';
@@ -94,6 +95,7 @@ interface ManageMembersModalProps {
 }
 
 export function ManageMembersModal({ list, onClose, onDeleteList }: ManageMembersModalProps) {
+  const { user } = useAuth();
   const {
     members,
     error: membersError,
@@ -105,6 +107,7 @@ export function ManageMembersModal({ list, onClose, onDeleteList }: ManageMember
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'editor' | 'viewer'>('editor');
   const [error, setError] = useState<string | null>(null);
+  const isOwner = Boolean(list && (list.role === 'owner' || (!list.role && list.ownerId === user?.id)));
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -200,7 +203,7 @@ export function ManageMembersModal({ list, onClose, onDeleteList }: ManageMember
             </div>
           )}
 
-          {list && list.role === 'owner' && (
+          {list && isOwner && (
             <div className="flex items-center justify-between border-t border-line pt-3">
               <span className="text-xs text-ink-muted">Deleting keeps tasks in Inbox.</span>
               <Button

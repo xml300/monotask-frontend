@@ -338,6 +338,7 @@ export interface TodoApiClient {
   // Attachments
   getAttachments(todoId: string): Promise<Attachment[]>;
   uploadAttachment(todoId: string, file: File): Promise<Attachment>;
+  downloadAttachment(todoId: string, attachmentId: string, fileName?: string): Promise<void>;
   deleteAttachment(todoId: string, attachmentId: string): Promise<void>;
 
   // Stats

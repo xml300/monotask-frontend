@@ -165,49 +165,55 @@ export const api: TodoApiClient & ApiTransport = {
     return Array.isArray(res) ? res : res.data ?? res.lists ?? [];
   },
   createList: async (input) => {
-    const res = await transport.post<{ list: List }>('/lists', input);
-    return res.list;
+    const res = await transport.post<{ list?: List; data?: List }>('/lists', input);
+    return (res.list ?? res.data)!;
   },
   getList: async (listId) => {
-    const res = await transport.get<{ list: List }>(`/lists/${listId}`);
-    return res.list;
+    const res = await transport.get<{ list?: List; data?: List }>(`/lists/${listId}`);
+    return (res.list ?? res.data)!;
   },
   updateList: async (listId, input) => {
-    const res = await transport.patch<{ list: List }>(`/lists/${listId}`, input);
-    return res.list;
+    const res = await transport.patch<{ list?: List; data?: List }>(`/lists/${listId}`, input);
+    return (res.list ?? res.data)!;
   },
   deleteList: (listId, deleteTodos = false) =>
     transport.delete(`/lists/${listId}`, { params: { deleteTodos } }),
   getListTodos: async (listId, filters) => {
-    const res = await transport.get<PaginatedResponse<Todo> | { todos?: Todo[] }>(
+    const res = await transport.get<PaginatedResponse<Todo> | { todos?: Todo[]; data?: Todo[] }>(
       `/lists/${listId}/todos`,
       { params: filters as Record<string, unknown> }
     );
     return normalizePaginatedTodos(res);
   },
   getListMembers: async (listId) => {
-    const res = await transport.get<{ members: ListMember[] }>(`/lists/${listId}/members`);
-    return res.members;
+    const res = await transport.get<{ members?: ListMember[]; data?: ListMember[] }>(
+      `/lists/${listId}/members`
+    );
+    return res.members ?? res.data ?? [];
   },
   addListMember: async (listId, input) => {
-    const res = await transport.post<{ member: ListMember }>(`/lists/${listId}/members`, input);
-    return res.member;
+    const res = await transport.post<{ member?: ListMember; data?: ListMember }>(
+      `/lists/${listId}/members`,
+      input
+    );
+    return (res.member ?? res.data)!;
   },
   updateListMember: async (listId, userId, role) => {
-    const res = await transport.patch<{ member: ListMember }>(
+    const res = await transport.patch<{ member?: ListMember; data?: ListMember }>(
       `/lists/${listId}/members/${userId}`,
       { role }
     );
-    return res.member;
+    return (res.member ?? res.data)!;
   },
   removeListMember: (listId, userId) =>
     transport.delete(`/lists/${listId}/members/${userId}`),
 
   // Todos
   getTodos: async (filters?: TodoFilters) => {
-    const res = await transport.get<PaginatedResponse<Todo> | { todos?: Todo[] }>('/todos', {
-      params: filters as Record<string, unknown>,
-    });
+    const res = await transport.get<PaginatedResponse<Todo> | { todos?: Todo[]; data?: Todo[] }>(
+      '/todos',
+      { params: filters as Record<string, unknown> }
+    );
     return normalizePaginatedTodos(res);
   },
   getArchivedTodos: async () => {
@@ -219,50 +225,75 @@ export const api: TodoApiClient & ApiTransport = {
     return res.todos ?? res.data ?? [];
   },
   createTodo: async (input: CreateTodoInput) => {
-    const res = await transport.post<{ todo: Todo }>('/todos', input);
-    return res.todo;
+    const res = await transport.post<{ todo?: Todo; data?: Todo }>('/todos', input);
+    return (res.todo ?? res.data)!;
   },
-  getTodo: (id) => transport.get<TodoDetailResponse>(`/todos/${id}`),
+  getTodo: async (id) => {
+    const res = await transport.get<Partial<TodoDetailResponse> & { data?: Todo }>(`/todos/${id}`);
+    const todo = res.todo ?? res.data;
+    if (!todo) {
+      throw new ApiError('Todo not found', 404, { endpoint: `GET /todos/${id}` });
+    }
+    return {
+      todo,
+      subtasks: Array.isArray(res.subtasks) ? res.subtasks : [],
+      blockedBy: Array.isArray(res.blockedBy) ? res.blockedBy : [],
+      blocking: Array.isArray(res.blocking) ? res.blocking : [],
+      totalTrackedSeconds: typeof res.totalTrackedSeconds === 'number' ? res.totalTrackedSeconds : 0,
+      activeTimer: res.activeTimer ?? null,
+    };
+  },
   updateTodo: async (id, input: UpdateTodoInput) => {
-    const res = await transport.patch<{ todo: Todo }>(`/todos/${id}`, input);
-    return res.todo;
+    const res = await transport.patch<{ todo?: Todo; data?: Todo }>(`/todos/${id}`, input);
+    return (res.todo ?? res.data)!;
   },
-  toggleTodo: (id) =>
-    transport.patch<{ todo: Todo; nextOccurrence?: Todo }>(`/todos/${id}/toggle`),
+  toggleTodo: async (id) => {
+    const res = await transport.patch<{ todo?: Todo; data?: Todo; nextOccurrence?: Todo }>(
+      `/todos/${id}/toggle`
+    );
+    return {
+      todo: (res.todo ?? res.data)!,
+      nextOccurrence: res.nextOccurrence,
+    };
+  },
   deleteTodo: async (id) => {
-    const res = await transport.delete<{ todo: Todo }>(`/todos/${id}`);
-    return res.todo;
+    const res = await transport.delete<{ todo?: Todo; data?: Todo }>(`/todos/${id}`);
+    return (res.todo ?? res.data)!;
   },
   getTrash: async () => {
-    const res = await transport.get<PaginatedResponse<Todo> | { todos?: Todo[] }>('/todos/trash');
+    const res = await transport.get<PaginatedResponse<Todo> | { todos?: Todo[]; data?: Todo[] }>(
+      '/todos/trash'
+    );
     return normalizePaginatedTodos(res);
   },
   restoreTodo: async (id) => {
-    const res = await transport.post<{ todo: Todo }>(`/todos/${id}/restore`);
-    return res.todo;
+    const res = await transport.post<{ todo?: Todo; data?: Todo }>(`/todos/${id}/restore`);
+    return (res.todo ?? res.data)!;
   },
   permanentDeleteTodo: (id) => transport.delete(`/todos/${id}/permanent`),
   emptyTrash: () => transport.delete<{ deletedCount: number }>('/todos/trash'),
   archiveTodo: async (id) => {
-    const res = await transport.post<{ todo: Todo }>(`/todos/${id}/archive`);
-    return res.todo;
+    const res = await transport.post<{ todo?: Todo; data?: Todo }>(`/todos/${id}/archive`);
+    return (res.todo ?? res.data)!;
   },
   unarchiveTodo: async (id) => {
-    const res = await transport.post<{ todo: Todo }>(`/todos/${id}/unarchive`);
-    return res.todo;
+    const res = await transport.post<{ todo?: Todo; data?: Todo }>(`/todos/${id}/unarchive`);
+    return (res.todo ?? res.data)!;
   },
   snoozeTodo: async (id, input) => {
     const until = resolveSnoozeUntil(input);
-    const res = await transport.post<{ todo: Todo }>(`/todos/${id}/snooze`, { until });
-    return res.todo;
+    const res = await transport.post<{ todo?: Todo; data?: Todo }>(`/todos/${id}/snooze`, { until });
+    return (res.todo ?? res.data)!;
   },
   unsnoozeTodo: async (id) => {
-    const res = await transport.post<{ todo: Todo }>(`/todos/${id}/unsnooze`);
-    return res.todo;
+    const res = await transport.post<{ todo?: Todo; data?: Todo }>(`/todos/${id}/unsnooze`);
+    return (res.todo ?? res.data)!;
   },
   assignTodo: async (id, assigneeId) => {
-    const res = await transport.patch<{ todo: Todo }>(`/todos/${id}/assign`, { assigneeId });
-    return res.todo;
+    const res = await transport.patch<{ todo?: Todo; data?: Todo }>(`/todos/${id}/assign`, {
+      assigneeId,
+    });
+    return (res.todo ?? res.data)!;
   },
 
   // Bulk & Import/Export
@@ -290,17 +321,32 @@ export const api: TodoApiClient & ApiTransport = {
   },
 
   // Subtasks
-  getSubtasks: (todoId) => transport.get(`/todos/${todoId}/subtasks`),
+  getSubtasks: async (todoId) => {
+    const res = await transport.get<{
+      subtasks?: Subtask[];
+      data?: Subtask[];
+      progress?: { completed: number; total: number };
+    }>(`/todos/${todoId}/subtasks`);
+    const subtasks = res.subtasks ?? res.data ?? [];
+    const progress = res.progress ?? {
+      completed: subtasks.filter((s) => s.completed).length,
+      total: subtasks.length,
+    };
+    return { subtasks, progress };
+  },
   createSubtask: async (todoId, title) => {
-    const res = await transport.post<{ subtask: Subtask }>(`/todos/${todoId}/subtasks`, { title });
-    return res.subtask;
+    const res = await transport.post<{ subtask?: Subtask; data?: Subtask }>(
+      `/todos/${todoId}/subtasks`,
+      { title }
+    );
+    return (res.subtask ?? res.data)!;
   },
   updateSubtask: async (todoId, subtaskId, input) => {
-    const res = await transport.patch<{ subtask: Subtask }>(
+    const res = await transport.patch<{ subtask?: Subtask; data?: Subtask }>(
       `/todos/${todoId}/subtasks/${subtaskId}`,
       input
     );
-    return res.subtask;
+    return (res.subtask ?? res.data)!;
   },
   deleteSubtask: (todoId, subtaskId) =>
     transport.delete(`/todos/${todoId}/subtasks/${subtaskId}`),
@@ -452,6 +498,53 @@ export const api: TodoApiClient & ApiTransport = {
       createdAt: new Date().toISOString(),
     };
     return normalizeAttachment(raw);
+  },
+  downloadAttachment: async (todoId, attachmentId, fileName = 'attachment') => {
+    const path = `/todos/${todoId}/attachments/${attachmentId}`;
+    if (getApiMode() === 'mock') {
+      const blob = new Blob([`Mock attachment content for ${fileName}`], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
+
+    const token = getStoredToken('http');
+    const headers = new Headers();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE_URL}${path}`, { method: 'GET', headers });
+    } catch {
+      throw new ApiError(
+        `Cannot reach backend (GET ${path}). Ensure the API server is running.`,
+        0,
+        { code: 'NETWORK_ERROR', endpoint: `GET ${path}` }
+      );
+    }
+
+    if (!res.ok) {
+      let message = `Failed to download attachment (${res.status})`;
+      try {
+        const parsed = (await res.json()) as { error?: string; message?: string };
+        message = parsed.error || parsed.message || message;
+      } catch {
+        // ignore non-json error body
+      }
+      throw new ApiError(message, res.status, { endpoint: `GET ${path}` });
+    }
+
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
   },
   deleteAttachment: (todoId, attachmentId) =>
     transport.delete(`/todos/${todoId}/attachments/${attachmentId}`),

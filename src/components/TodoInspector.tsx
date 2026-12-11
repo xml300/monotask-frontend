@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bell,
   Clock,
+  Download,
   Link2,
   Paperclip,
   Play,
@@ -55,10 +56,13 @@ export function TodoInspector({
 }: TodoInspectorProps) {
   const {
     detail,
+    subtasks,
     dependencies,
     blocked,
     reminders,
     timeEntries,
+    totalTrackedSeconds,
+    activeTimer,
     comments,
     activity,
     attachments,
@@ -78,6 +82,7 @@ export function TodoInspector({
     addComment,
     deleteComment,
     uploadAttachment,
+    downloadAttachment,
     deleteAttachment,
   } = useTodoDetail(todoId);
 
@@ -99,23 +104,22 @@ export function TodoInspector({
   }, [detail?.todo]);
 
   useEffect(() => {
-    if (!detail?.activeTimer) {
+    if (!activeTimer) {
       setLiveElapsed(0);
       return;
     }
     const update = () => {
       const diff = Math.floor(
-        (Date.now() - new Date(detail.activeTimer!.startedAt).getTime()) / 1000
+        (Date.now() - new Date(activeTimer.startedAt).getTime()) / 1000
       );
       setLiveElapsed(Math.max(0, diff));
     };
     update();
     const id = setInterval(update, 1000);
     return () => clearInterval(id);
-  }, [detail?.activeTimer]);
+  }, [activeTimer]);
 
   const todo = detail?.todo;
-  const subtasks = detail?.subtasks ?? [];
   const completedSubtasks = subtasks.filter((s) => s.completed).length;
   const subtaskPct = subtasks.length > 0 ? Math.round((completedSubtasks / subtasks.length) * 100) : 0;
 
@@ -359,20 +363,20 @@ export function TodoInspector({
                           </h3>
                         </div>
                         <span className="font-mono text-xs text-ink-muted">
-                          Total: {formatDuration((detail?.totalTrackedSeconds ?? 0) + liveElapsed)}
+                          Total: {formatDuration(totalTrackedSeconds + liveElapsed)}
                         </span>
                       </div>
 
                       <div className="mt-3 flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          {detail?.activeTimer && (
+                          {activeTimer && (
                             <span className="h-2 w-2 animate-pulse rounded-full bg-status-info" />
                           )}
                           <span className="font-mono text-2xl font-semibold tracking-tight">
                             {formatTimerClock(liveElapsed)}
                           </span>
                         </div>
-                        {detail?.activeTimer ? (
+                        {activeTimer ? (
                           <Button variant="danger" size="sm" onClick={() => stopTimer()}>
                             <Square className="h-3 w-3 fill-current" />
                             Stop Timer
@@ -607,13 +611,24 @@ export function TodoInspector({
                                 {formatBytes(att.sizeBytes)}
                               </p>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => deleteAttachment(att.id)}
-                              className="text-ink-muted hover:text-status-danger"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => downloadAttachment(att.id, att.fileName)}
+                                aria-label={`Download ${att.fileName}`}
+                                className="text-ink-muted hover:text-ink"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteAttachment(att.id)}
+                                aria-label={`Delete ${att.fileName}`}
+                                className="text-ink-muted hover:text-status-danger"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
                         ))
                       )}

@@ -7,6 +7,7 @@ import type {
   DependencySummary,
   Reminder,
   ReminderChannel,
+  Subtask,
   TimeEntry,
   TodoDetailResponse,
 } from '../lib/types';
@@ -14,6 +15,7 @@ import { useToast } from './useToast';
 
 export interface TodoDetailErrors {
   detail: unknown;
+  subtasks: unknown;
   dependencies: unknown;
   reminders: unknown;
   timeEntries: unknown;
@@ -24,6 +26,7 @@ export interface TodoDetailErrors {
 
 const EMPTY_ERRORS: TodoDetailErrors = {
   detail: null,
+  subtasks: null,
   dependencies: null,
   reminders: null,
   timeEntries: null,
@@ -34,10 +37,13 @@ const EMPTY_ERRORS: TodoDetailErrors = {
 
 export function useTodoDetail(todoId: string | null) {
   const [detail, setDetail] = useState<TodoDetailResponse | null>(null);
+  const [subtasks, setSubtasks] = useState<Subtask[]>([]);
   const [dependencies, setDependencies] = useState<DependencySummary[]>([]);
   const [blocked, setBlocked] = useState(false);
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
+  const [totalTrackedSeconds, setTotalTrackedSeconds] = useState(0);
+  const [activeTimer, setActiveTimer] = useState<TimeEntry | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
   const [activity, setActivity] = useState<ActivityLogEntry[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -48,10 +54,13 @@ export function useTodoDetail(todoId: string | null) {
   const refresh = useCallback(async () => {
     if (!todoId) {
       setDetail(null);
+      setSubtasks([]);
       setDependencies([]);
       setBlocked(false);
       setReminders([]);
       setTimeEntries([]);
+      setTotalTrackedSeconds(0);
+      setActiveTimer(null);
       setComments([]);
       setActivity([]);
       setAttachments([]);
@@ -62,15 +71,17 @@ export function useTodoDetail(todoId: string | null) {
     setLoading(true);
     setErrors(EMPTY_ERRORS);
 
-    const [detailRes, depRes, remRes, teRes, comRes, actRes, attRes] = await Promise.allSettled([
-      api.getTodo(todoId),
-      api.getDependencies(todoId),
-      api.getReminders(todoId),
-      api.getTimeEntries(todoId),
-      api.getComments(todoId),
-      api.getActivity(todoId),
-      api.getAttachments(todoId),
-    ]);
+    const [detailRes, subRes, depRes, remRes, teRes, comRes, actRes, attRes] =
+      await Promise.allSettled([
+        api.getTodo(todoId),
+        api.getSubtasks(todoId),
+        api.getDependencies(todoId),
+        api.getReminders(todoId),
+        api.getTimeEntries(todoId),
+        api.getComments(todoId),
+        api.getActivity(todoId),
+        api.getAttachments(todoId),
+      ]);
 
     const nextErrors: TodoDetailErrors = { ...EMPTY_ERRORS };
 
@@ -83,6 +94,16 @@ export function useTodoDetail(todoId: string | null) {
         description: getErrorMessage(detailRes.reason),
         variant: 'danger',
       });
+    }
+
+    if (subRes.status === 'fulfilled') {
+      setSubtasks(subRes.value.subtasks);
+    } else if (detailRes.status === 'fulfilled' && Array.isArray(detailRes.value.subtasks)) {
+      setSubtasks(detailRes.value.subtasks);
+      nextErrors.subtasks = subRes.reason;
+    } else {
+      setSubtasks([]);
+      nextErrors.subtasks = subRes.reason;
     }
 
     if (depRes.status === 'fulfilled') {
@@ -111,9 +132,19 @@ export function useTodoDetail(todoId: string | null) {
     }
 
     if (teRes.status === 'fulfilled') {
-      setTimeEntries(teRes.value.entries);
+      const entries = teRes.value.entries;
+      setTimeEntries(entries);
+      setTotalTrackedSeconds(teRes.value.totalDurationSeconds);
+      setActiveTimer(
+        entries.find((e) => e.endedAt === null) ??
+          (detailRes.status === 'fulfilled' ? detailRes.value.activeTimer : null)
+      );
     } else {
       setTimeEntries([]);
+      setTotalTrackedSeconds(
+        detailRes.status === 'fulfilled' ? detailRes.value.totalTrackedSeconds : 0
+      );
+      setActiveTimer(detailRes.status === 'fulfilled' ? detailRes.value.activeTimer : null);
       nextErrors.timeEntries = teRes.reason;
     }
 
@@ -351,6 +382,21 @@ export function useTodoDetail(todoId: string | null) {
     [todoId, refresh, toast]
   );
 
+  const downloadAttachment = useCallback(
+    async (attachmentId: string, fileName?: string) => {
+      if (!todoId) return;
+      try {
+        await api.downloadAttachment(todoId, attachmentId, fileName);
+      } catch (err) {
+        toast('Failed to download attachment', {
+          description: getErrorMessage(err),
+          variant: 'danger',
+        });
+      }
+    },
+    [todoId, toast]
+  );
+
   const deleteAttachment = useCallback(
     async (attachmentId: string) => {
       if (!todoId) return;
@@ -370,10 +416,13 @@ export function useTodoDetail(todoId: string | null) {
 
   return {
     detail,
+    subtasks,
     dependencies,
     blocked,
     reminders,
     timeEntries,
+    totalTrackedSeconds,
+    activeTimer,
     comments,
     activity,
     attachments,
@@ -394,6 +443,7 @@ export function useTodoDetail(todoId: string | null) {
     addComment,
     deleteComment,
     uploadAttachment,
+    downloadAttachment,
     deleteAttachment,
   };
 }
