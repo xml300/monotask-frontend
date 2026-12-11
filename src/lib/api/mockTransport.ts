@@ -70,6 +70,7 @@ export function resetMockDb(): void {
 function toPublicUser(u: User & { password?: string }): User {
   return {
     id: u.id,
+    username: u.username,
     email: u.email,
     name: u.name,
     createdAt: u.createdAt,
@@ -208,7 +209,7 @@ export function createMockTransport(): ApiTransport {
       visited.add(current);
       const nextDeps = db.dependencies
         .filter((d) => d.todoId === current)
-        .map((d) => d.dependsOnTodoId);
+        .map((d) => d.dependsOnId);
       stack.push(...nextDeps);
     }
     return false;
@@ -245,7 +246,7 @@ export function createMockTransport(): ApiTransport {
       result = result.filter(
         (t) =>
           t.title.toLowerCase().includes(q) ||
-          t.description.toLowerCase().includes(q) ||
+          (t.description ?? '').toLowerCase().includes(q) ||
           t.tags.some((tag) => tag.includes(q))
       );
     }
@@ -265,7 +266,8 @@ export function createMockTransport(): ApiTransport {
     const sortBy = filters.sortBy || 'createdAt';
     const dir = filters.order === 'asc' ? 1 : -1;
     result.sort((a, b) => {
-      if (sortBy === 'priority') return (PRIORITY_WEIGHT[a.priority] - PRIORITY_WEIGHT[b.priority]) * dir;
+      if (sortBy === 'priority')
+        return (PRIORITY_WEIGHT[a.priority ?? 'medium'] - PRIORITY_WEIGHT[b.priority ?? 'medium']) * dir;
       if (sortBy === 'title') return a.title.localeCompare(b.title) * dir;
       if (sortBy === 'dueDate') {
         const at = a.dueDate ? new Date(a.dueDate).getTime() : Number.MAX_SAFE_INTEGER;
@@ -326,27 +328,63 @@ export function createMockTransport(): ApiTransport {
   };
 
   // --- Health & Auth ---
-  register('GET', '/health', () => ({ status: 'ok', timestamp: new Date().toISOString() }));
+  register('GET', '/health', () => ({ ok: true, status: 'ok', timestamp: new Date().toISOString() }));
 
   register('POST', '/auth/register', ({ db, body }) => {
-    const { email, name, password } = body as { email: string; name: string; password: string };
-    const normalized = email.trim().toLowerCase();
-    if (db.users.some((u) => u.email.toLowerCase() === normalized)) {
-      throw new ApiError('An account with that email already exists', 409);
+    const { email, username, name, password } = body as {
+      email: string;
+      username?: string;
+      name?: string;
+      password: string;
+    };
+    const normalizedEmail = (email ?? '').trim().toLowerCase();
+    const cleanUsername = (username ?? name ?? '').trim();
+    if (cleanUsername.length < 3 || cleanUsername.length > 50) {
+      throw new ApiError('Username must be 3-50 characters', 400);
+    }
+    if (!password || password.length < 8 || password.length > 72) {
+      throw new ApiError('Password must be 8-72 characters', 400);
+    }
+    if (
+      db.users.some(
+        (u) =>
+          u.email.toLowerCase() === normalizedEmail ||
+          u.username.toLowerCase() === cleanUsername.toLowerCase()
+      )
+    ) {
+      throw new ApiError('Username or email already in use', 409);
     }
     const now = new Date().toISOString();
-    const user = { id: uid('user'), email: normalized, name: name.trim(), password, createdAt: now, updatedAt: now };
+    const user = {
+      id: uid('user'),
+      username: cleanUsername,
+      email: normalizedEmail,
+      name: cleanUsername,
+      password,
+      createdAt: now,
+      updatedAt: now,
+    };
     db.users.push(user);
     saveDb(db);
     return { user: toPublicUser(user), token: `mock-token-${user.id}` };
   });
 
   register('POST', '/auth/login', ({ db, body }) => {
-    const { email, password } = body as { email: string; password: string };
+    const { identifier, email, password } = body as {
+      identifier?: string;
+      email?: string;
+      password: string;
+    };
+    const lookup = (identifier ?? email ?? '').trim();
+    if (!lookup || !password) {
+      throw new ApiError('identifier and password are required', 400);
+    }
     const found = db.users.find(
-      (u) => u.email.toLowerCase() === email.trim().toLowerCase() && u.password === password
+      (u) =>
+        (u.username === lookup || u.email.toLowerCase() === lookup.toLowerCase()) &&
+        u.password === password
     );
-    if (!found) throw new ApiError('Invalid email or password', 401);
+    if (!found) throw new ApiError('Invalid credentials', 401);
     return { user: toPublicUser(found), token: `mock-token-${found.id}` };
   });
 
@@ -525,6 +563,29 @@ export function createMockTransport(): ApiTransport {
   });
 
   // --- Static Todo Routes (registered BEFORE /todos/:id) ---
+  register('GET', '/todos/archived', ({ db }) => {
+    const user = requireUser(db);
+    const archived = db.todos
+      .filter((t) => t.archivedAt !== null && t.deletedAt === null && canAccessTodo(db, t, user.id))
+      .sort((a, b) => new Date(b.archivedAt!).getTime() - new Date(a.archivedAt!).getTime());
+    return { todos: archived };
+  });
+
+  register('GET', '/todos/snoozed', ({ db }) => {
+    const user = requireUser(db);
+    const now = Date.now();
+    const snoozed = db.todos
+      .filter(
+        (t) =>
+          t.deletedAt === null &&
+          t.snoozedUntil &&
+          new Date(t.snoozedUntil).getTime() > now &&
+          canAccessTodo(db, t, user.id)
+      )
+      .sort((a, b) => new Date(a.snoozedUntil!).getTime() - new Date(b.snoozedUntil!).getTime());
+    return { todos: snoozed };
+  });
+
   register('GET', '/todos/trash', ({ db }) => {
     const user = requireUser(db);
     const trashed = db.todos
@@ -540,7 +601,7 @@ export function createMockTransport(): ApiTransport {
     );
     db.todos = db.todos.filter((t) => !toRemove.has(t.id));
     db.subtasks = db.subtasks.filter((s) => !toRemove.has(s.todoId));
-    db.dependencies = db.dependencies.filter((d) => !toRemove.has(d.todoId) && !toRemove.has(d.dependsOnTodoId));
+    db.dependencies = db.dependencies.filter((d) => !toRemove.has(d.todoId) && !toRemove.has(d.dependsOnId));
     saveDb(db);
     return { deletedCount: toRemove.size };
   });
@@ -561,7 +622,7 @@ export function createMockTransport(): ApiTransport {
       if (input.action === 'complete') {
         const blocker = db.dependencies
           .filter((d) => d.todoId === id)
-          .map((d) => db.todos.find((t) => t.id === d.dependsOnTodoId))
+          .map((d) => db.todos.find((t) => t.id === d.dependsOnId))
           .find((t) => t && !t.deletedAt && !t.completed);
         if (blocker) {
           failed.push({ id, reason: `Blocked by "${blocker.title}"` });
@@ -659,8 +720,8 @@ export function createMockTransport(): ApiTransport {
     const todo = db.todos.find((t) => t.id === params.id && canAccessTodo(db, t, user.id));
     if (!todo) throw new ApiError('Todo not found', 404);
     const subtasks = db.subtasks.filter((s) => s.todoId === params.id);
-    const blockedByIds = db.dependencies.filter((d) => d.todoId === params.id).map((d) => d.dependsOnTodoId);
-    const blockingIds = db.dependencies.filter((d) => d.dependsOnTodoId === params.id).map((d) => d.todoId);
+    const blockedByIds = db.dependencies.filter((d) => d.todoId === params.id).map((d) => d.dependsOnId);
+    const blockingIds = db.dependencies.filter((d) => d.dependsOnId === params.id).map((d) => d.todoId);
     const blockedBy = db.todos.filter((t) => blockedByIds.includes(t.id) && !t.deletedAt);
     const blocking = db.todos.filter((t) => blockingIds.includes(t.id) && !t.deletedAt);
     const entries = db.timeEntries.filter((e) => e.todoId === params.id);
@@ -678,7 +739,7 @@ export function createMockTransport(): ApiTransport {
     if (input.completed === true && !todo.completed) {
       const unfinishedBlocker = db.dependencies
         .filter((d) => d.todoId === params.id)
-        .map((d) => db.todos.find((t) => t.id === d.dependsOnTodoId))
+        .map((d) => db.todos.find((t) => t.id === d.dependsOnId))
         .find((t) => t && !t.deletedAt && !t.completed);
       if (unfinishedBlocker) throw new ApiError(`Blocked by "${unfinishedBlocker.title}"`, 409);
     }
@@ -709,7 +770,7 @@ export function createMockTransport(): ApiTransport {
     if (nextCompleted) {
       const unfinishedBlocker = db.dependencies
         .filter((d) => d.todoId === params.id)
-        .map((d) => db.todos.find((t) => t.id === d.dependsOnTodoId))
+        .map((d) => db.todos.find((t) => t.id === d.dependsOnId))
         .find((t) => t && !t.deletedAt && !t.completed);
       if (unfinishedBlocker) {
         throw new ApiError(`Cannot complete — blocked by "${unfinishedBlocker.title}"`, 409);
@@ -723,7 +784,7 @@ export function createMockTransport(): ApiTransport {
     logActivity(db, todo.id, user.id, nextCompleted ? 'completed' : 'uncompleted');
 
     let nextOccurrence: Todo | undefined;
-    if (nextCompleted && todo.recurrence) {
+    if (nextCompleted && todo.recurrence && typeof todo.recurrence === 'object') {
       const shiftedDue = nextDueDate(todo.dueDate, todo.recurrence);
       const withinEnd = !todo.recurrence.endsAt || new Date(shiftedDue) <= new Date(todo.recurrence.endsAt);
       if (withinEnd) {
@@ -771,7 +832,7 @@ export function createMockTransport(): ApiTransport {
     requireUser(db);
     db.todos = db.todos.filter((t) => t.id !== params.id);
     db.subtasks = db.subtasks.filter((s) => s.todoId !== params.id);
-    db.dependencies = db.dependencies.filter((d) => d.todoId !== params.id && d.dependsOnTodoId !== params.id);
+    db.dependencies = db.dependencies.filter((d) => d.todoId !== params.id && d.dependsOnId !== params.id);
     db.reminders = db.reminders.filter((r) => r.todoId !== params.id);
     db.timeEntries = db.timeEntries.filter((e) => e.todoId !== params.id);
     db.comments = db.comments.filter((c) => c.todoId !== params.id);
@@ -805,28 +866,31 @@ export function createMockTransport(): ApiTransport {
 
   register('POST', '/todos/:id/snooze', ({ db, params, body }) => {
     const user = requireUser(db);
-    const input = body as { duration?: '1h' | '1d' | '3d' | '1w'; until?: string };
+    const input = body as { until?: string };
     const todo = db.todos.find((t) => t.id === params.id && canAccessTodo(db, t, user.id));
     if (!todo) throw new ApiError('Todo not found', 404);
 
-    let next: Date;
-    if (input.until) {
-      next = new Date(input.until);
-    } else {
-      const base =
-        todo.dueDate && new Date(todo.dueDate).getTime() > Date.now()
-          ? new Date(todo.dueDate)
-          : new Date();
-      next = new Date(base);
-      if (input.duration === '1h') next.setHours(next.getHours() + 1);
-      else if (input.duration === '3d') next.setDate(next.getDate() + 3);
-      else if (input.duration === '1w') next.setDate(next.getDate() + 7);
-      else next.setDate(next.getDate() + 1);
+    const until = typeof input?.until === 'string' ? new Date(input.until) : null;
+    if (!until || Number.isNaN(until.getTime())) {
+      throw new ApiError('until must be a valid date, e.g. "2026-12-20T09:00:00Z"', 400);
+    }
+    if (until.getTime() <= Date.now()) {
+      throw new ApiError('until must be in the future', 400);
     }
 
-    todo.dueDate = next.toISOString();
+    todo.snoozedUntil = until.toISOString();
     todo.updatedAt = new Date().toISOString();
-    logActivity(db, todo.id, user.id, 'snoozed', { dueDate: todo.dueDate });
+    logActivity(db, todo.id, user.id, 'snoozed', { snoozedUntil: todo.snoozedUntil });
+    saveDb(db);
+    return { todo };
+  });
+
+  register('POST', '/todos/:id/unsnooze', ({ db, params }) => {
+    const user = requireUser(db);
+    const todo = db.todos.find((t) => t.id === params.id && canAccessTodo(db, t, user.id));
+    if (!todo) throw new ApiError('Todo not found', 404);
+    todo.snoozedUntil = null;
+    todo.updatedAt = new Date().toISOString();
     saveDb(db);
     return { todo };
   });
@@ -887,27 +951,35 @@ export function createMockTransport(): ApiTransport {
   // --- Dependencies ---
   register('GET', '/todos/:id/dependencies', ({ db, params }) => {
     requireUser(db);
-    const blockedByIds = db.dependencies.filter((d) => d.todoId === params.id).map((d) => d.dependsOnTodoId);
-    const blockingIds = db.dependencies.filter((d) => d.dependsOnTodoId === params.id).map((d) => d.todoId);
+    const dependsOnIds = db.dependencies.filter((d) => d.todoId === params.id).map((d) => d.dependsOnId);
+    const dependencies = db.todos
+      .filter((t) => dependsOnIds.includes(t.id) && !t.deletedAt)
+      .map((t) => ({ id: t.id, title: t.title, completed: t.completed }));
     return {
-      blockedBy: db.todos.filter((t) => blockedByIds.includes(t.id) && !t.deletedAt),
-      blocking: db.todos.filter((t) => blockingIds.includes(t.id) && !t.deletedAt),
+      dependencies,
+      blocked: dependencies.some((d) => !d.completed),
     };
   });
 
   register('POST', '/todos/:id/dependencies', ({ db, params, body }) => {
     requireUser(db);
-    const { dependsOnTodoId } = body as { dependsOnTodoId: string };
-    if (hasCycle(db, params.id, dependsOnTodoId)) {
-      throw new ApiError('Circular or self dependency detected', 409);
+    const { dependsOnId } = body as { dependsOnId: string };
+    if (!dependsOnId) {
+      throw new ApiError('dependsOnId must be a todo id', 400);
     }
-    if (db.dependencies.some((d) => d.todoId === params.id && d.dependsOnTodoId === dependsOnTodoId)) {
-      throw new ApiError('Dependency already exists', 409);
+    if (dependsOnId === params.id) {
+      throw new ApiError('A todo cannot depend on itself', 400);
+    }
+    if (hasCycle(db, params.id, dependsOnId)) {
+      throw new ApiError('That would create a circular dependency', 409);
+    }
+    if (db.dependencies.some((d) => d.todoId === params.id && d.dependsOnId === dependsOnId)) {
+      throw new ApiError('This dependency already exists', 409);
     }
     const dependency: TodoDependency = {
       id: uid('dep'),
       todoId: params.id,
-      dependsOnTodoId,
+      dependsOnId,
       createdAt: new Date().toISOString(),
     };
     db.dependencies.push(dependency);
@@ -918,7 +990,7 @@ export function createMockTransport(): ApiTransport {
   register('DELETE', '/todos/:id/dependencies/:dependsOnId', ({ db, params }) => {
     requireUser(db);
     db.dependencies = db.dependencies.filter(
-      (d) => !(d.todoId === params.id && d.dependsOnTodoId === params.dependsOnId)
+      (d) => !(d.todoId === params.id && d.dependsOnId === params.dependsOnId)
     );
     saveDb(db);
     return undefined;

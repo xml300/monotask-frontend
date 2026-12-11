@@ -21,10 +21,11 @@ export type ActivityAction =
 
 export interface User {
   id: string;
+  username: string;
   email: string;
-  name: string;
-  createdAt: string;
-  updatedAt: string;
+  name?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface List {
@@ -63,15 +64,16 @@ export interface Todo {
   listId: string | null;
   assigneeId: string | null;
   title: string;
-  description: string;
+  description: string | null;
   completed: boolean;
   completedAt: string | null;
-  priority: Priority;
+  priority: Priority | null;
   tags: string[];
   dueDate: string | null;
-  recurrence: RecurrenceRule | null;
+  recurrence: RecurrenceRule | string | null;
   archivedAt: string | null;
   deletedAt: string | null;
+  snoozedUntil?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -81,15 +83,27 @@ export interface Subtask {
   todoId: string;
   title: string;
   completed: boolean;
+  completedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface TodoDependency {
-  id: string;
+  id?: string;
   todoId: string;
-  dependsOnTodoId: string;
-  createdAt: string;
+  dependsOnId: string;
+  createdAt?: string;
+}
+
+export interface DependencySummary {
+  id: string;
+  title: string;
+  completed: boolean;
+}
+
+export interface TodoDependenciesResponse {
+  dependencies: DependencySummary[];
+  blocked: boolean;
 }
 
 export interface Reminder {
@@ -249,9 +263,9 @@ export interface TimeStatsBreakdown {
 
 export interface TodoApiClient {
   // Health & Auth
-  health(): Promise<{ status: string; timestamp: string }>;
-  register(input: { email: string; name: string; password: string }): Promise<{ user: User; token: string }>;
-  login(input: { email: string; password: string }): Promise<{ user: User; token: string }>;
+  health(): Promise<{ ok?: boolean; status?: string; timestamp?: string }>;
+  register(input: { username: string; email: string; password: string }): Promise<{ user: User; token: string }>;
+  login(input: { identifier: string; password: string }): Promise<{ user: User; token: string }>;
   me(): Promise<{ user: User }>;
 
   // Lists & Members
@@ -268,6 +282,8 @@ export interface TodoApiClient {
 
   // Todos
   getTodos(filters?: TodoFilters): Promise<PaginatedResponse<Todo>>;
+  getArchivedTodos(): Promise<Todo[]>;
+  getSnoozedTodos(): Promise<Todo[]>;
   createTodo(input: CreateTodoInput): Promise<Todo>;
   getTodo(id: string): Promise<TodoDetailResponse>;
   updateTodo(id: string, input: UpdateTodoInput): Promise<Todo>;
@@ -280,6 +296,7 @@ export interface TodoApiClient {
   archiveTodo(id: string): Promise<Todo>;
   unarchiveTodo(id: string): Promise<Todo>;
   snoozeTodo(id: string, input: { duration?: '1h' | '1d' | '3d' | '1w'; until?: string }): Promise<Todo>;
+  unsnoozeTodo(id: string): Promise<Todo>;
   assignTodo(id: string, assigneeId: string | null): Promise<Todo>;
 
   // Bulk & Import/Export
@@ -294,8 +311,8 @@ export interface TodoApiClient {
   deleteSubtask(todoId: string, subtaskId: string): Promise<void>;
 
   // Dependencies
-  getDependencies(todoId: string): Promise<{ blockedBy: Todo[]; blocking: Todo[] }>;
-  addDependency(todoId: string, dependsOnTodoId: string): Promise<TodoDependency>;
+  getDependencies(todoId: string): Promise<TodoDependenciesResponse>;
+  addDependency(todoId: string, dependsOnId: string): Promise<TodoDependency>;
   removeDependency(todoId: string, dependsOnId: string): Promise<void>;
 
   // Reminders

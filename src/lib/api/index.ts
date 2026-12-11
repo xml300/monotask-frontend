@@ -6,6 +6,7 @@ import type {
   Comment,
   CompletionSeriesPoint,
   CreateTodoInput,
+  DependencySummary,
   List,
   ListMember,
   PaginatedResponse,
@@ -17,6 +18,7 @@ import type {
   TimeStatsBreakdown,
   Todo,
   TodoApiClient,
+  TodoDependenciesResponse,
   TodoDependency,
   TodoDetailResponse,
   TodoFilters,
@@ -46,6 +48,91 @@ const httpTransport = createHttpTransport(API_BASE_URL);
 
 function activeTransport(): ApiTransport {
   return getApiMode() === 'http' ? httpTransport : mockTransport;
+}
+
+function resolveSnoozeUntil(input: { duration?: '1h' | '1d' | '3d' | '1w'; until?: string }): string {
+  if (input.until) return input.until;
+  const next = new Date();
+  if (input.duration === '1h') next.setHours(next.getHours() + 1);
+  else if (input.duration === '3d') next.setDate(next.getDate() + 3);
+  else if (input.duration === '1w') next.setDate(next.getDate() + 7);
+  else next.setDate(next.getDate() + 1);
+  return next.toISOString();
+}
+
+interface RawTimeEntry {
+  id?: string | number;
+  todoId?: string;
+  userId?: string;
+  startedAt?: string;
+  endedAt?: string | null;
+  durationSeconds?: number | null;
+  duration?: number | null;
+  note?: string | null;
+  createdAt?: string;
+}
+
+function normalizeTimeEntry(raw: RawTimeEntry, fallbackTodoId: string): TimeEntry {
+  const startedAt = raw.startedAt ?? new Date().toISOString();
+  return {
+    id: String(raw.id ?? `entry-${startedAt}`),
+    todoId: String(raw.todoId ?? fallbackTodoId),
+    userId: raw.userId ?? '',
+    startedAt,
+    endedAt: raw.endedAt ?? null,
+    durationSeconds: raw.durationSeconds ?? raw.duration ?? null,
+    note: raw.note ?? '',
+    createdAt: raw.createdAt ?? startedAt,
+  };
+}
+
+interface RawAttachment {
+  id: string | number;
+  todoId: string;
+  userId?: string;
+  fileName: string;
+  mimeType?: string;
+  fileType?: string;
+  sizeBytes?: number;
+  fileSize?: number;
+  storageKey?: string;
+  filePath?: string;
+  createdAt: string;
+}
+
+function normalizeAttachment(raw: RawAttachment): Attachment {
+  return {
+    id: String(raw.id),
+    todoId: raw.todoId,
+    userId: raw.userId ?? '',
+    fileName: raw.fileName,
+    mimeType: raw.mimeType ?? raw.fileType ?? 'application/octet-stream',
+    sizeBytes: raw.sizeBytes ?? raw.fileSize ?? 0,
+    storageKey: raw.storageKey ?? raw.filePath ?? '',
+    createdAt: raw.createdAt,
+  };
+}
+
+function normalizePaginatedTodos(
+  res: PaginatedResponse<Todo> | { todos?: Todo[]; data?: Todo[] }
+): PaginatedResponse<Todo> {
+  if ('data' in res && Array.isArray(res.data) && 'meta' in res && res.meta) {
+    return res as PaginatedResponse<Todo>;
+  }
+  const items = ('todos' in res && Array.isArray(res.todos)
+    ? res.todos
+    : 'data' in res && Array.isArray(res.data)
+      ? res.data
+      : []) as Todo[];
+  return {
+    data: items,
+    meta: {
+      page: 1,
+      limit: items.length || 20,
+      total: items.length,
+      totalPages: 1,
+    },
+  };
 }
 
 /**
@@ -91,10 +178,13 @@ export const api: TodoApiClient & ApiTransport = {
   },
   deleteList: (listId, deleteTodos = false) =>
     transport.delete(`/lists/${listId}`, { params: { deleteTodos } }),
-  getListTodos: (listId, filters) =>
-    transport.get<PaginatedResponse<Todo>>(`/lists/${listId}/todos`, {
-      params: filters as Record<string, unknown>,
-    }),
+  getListTodos: async (listId, filters) => {
+    const res = await transport.get<PaginatedResponse<Todo> | { todos?: Todo[] }>(
+      `/lists/${listId}/todos`,
+      { params: filters as Record<string, unknown> }
+    );
+    return normalizePaginatedTodos(res);
+  },
   getListMembers: async (listId) => {
     const res = await transport.get<{ members: ListMember[] }>(`/lists/${listId}/members`);
     return res.members;
@@ -114,10 +204,20 @@ export const api: TodoApiClient & ApiTransport = {
     transport.delete(`/lists/${listId}/members/${userId}`),
 
   // Todos
-  getTodos: (filters?: TodoFilters) =>
-    transport.get<PaginatedResponse<Todo>>('/todos', {
+  getTodos: async (filters?: TodoFilters) => {
+    const res = await transport.get<PaginatedResponse<Todo> | { todos?: Todo[] }>('/todos', {
       params: filters as Record<string, unknown>,
-    }),
+    });
+    return normalizePaginatedTodos(res);
+  },
+  getArchivedTodos: async () => {
+    const res = await transport.get<{ todos?: Todo[]; data?: Todo[] }>('/todos/archived');
+    return res.todos ?? res.data ?? [];
+  },
+  getSnoozedTodos: async () => {
+    const res = await transport.get<{ todos?: Todo[]; data?: Todo[] }>('/todos/snoozed');
+    return res.todos ?? res.data ?? [];
+  },
   createTodo: async (input: CreateTodoInput) => {
     const res = await transport.post<{ todo: Todo }>('/todos', input);
     return res.todo;
@@ -133,7 +233,10 @@ export const api: TodoApiClient & ApiTransport = {
     const res = await transport.delete<{ todo: Todo }>(`/todos/${id}`);
     return res.todo;
   },
-  getTrash: () => transport.get<PaginatedResponse<Todo>>('/todos/trash'),
+  getTrash: async () => {
+    const res = await transport.get<PaginatedResponse<Todo> | { todos?: Todo[] }>('/todos/trash');
+    return normalizePaginatedTodos(res);
+  },
   restoreTodo: async (id) => {
     const res = await transport.post<{ todo: Todo }>(`/todos/${id}/restore`);
     return res.todo;
@@ -149,7 +252,12 @@ export const api: TodoApiClient & ApiTransport = {
     return res.todo;
   },
   snoozeTodo: async (id, input) => {
-    const res = await transport.post<{ todo: Todo }>(`/todos/${id}/snooze`, input);
+    const until = resolveSnoozeUntil(input);
+    const res = await transport.post<{ todo: Todo }>(`/todos/${id}/snooze`, { until });
+    return res.todo;
+  },
+  unsnoozeTodo: async (id) => {
+    const res = await transport.post<{ todo: Todo }>(`/todos/${id}/unsnooze`);
     return res.todo;
   },
   assignTodo: async (id, assigneeId) => {
@@ -168,7 +276,18 @@ export const api: TodoApiClient & ApiTransport = {
     const mimeMap = { json: 'application/json', csv: 'text/csv', ics: 'text/calendar' };
     return { content, mimeType: mimeMap[format], fileName: `monotask-export.${format}` };
   },
-  importTodos: (todos) => transport.post('/todos/import', { todos }),
+  importTodos: async (todos) => {
+    const res = await transport.post<{
+      importedCount?: number;
+      totalImported?: number;
+      todos?: unknown[];
+      errors?: Array<{ row: number; message: string }>;
+    }>('/todos/import', { todos });
+    return {
+      importedCount: res.importedCount ?? res.totalImported ?? res.todos?.length ?? 0,
+      errors: Array.isArray(res.errors) ? res.errors : [],
+    };
+  },
 
   // Subtasks
   getSubtasks: (todoId) => transport.get(`/todos/${todoId}/subtasks`),
@@ -187,11 +306,35 @@ export const api: TodoApiClient & ApiTransport = {
     transport.delete(`/todos/${todoId}/subtasks/${subtaskId}`),
 
   // Dependencies
-  getDependencies: (todoId) => transport.get(`/todos/${todoId}/dependencies`),
-  addDependency: async (todoId, dependsOnTodoId) => {
+  getDependencies: async (todoId) => {
+    const res = await transport.get<{
+      dependencies?: DependencySummary[];
+      blocked?: boolean;
+      blockedBy?: Todo[];
+    }>(`/todos/${todoId}/dependencies`);
+    if (Array.isArray(res.dependencies)) {
+      return {
+        dependencies: res.dependencies,
+        blocked:
+          typeof res.blocked === 'boolean'
+            ? res.blocked
+            : res.dependencies.some((d) => !d.completed),
+      } satisfies TodoDependenciesResponse;
+    }
+    const fallbackDeps: DependencySummary[] = (res.blockedBy ?? []).map((t) => ({
+      id: t.id,
+      title: t.title,
+      completed: t.completed,
+    }));
+    return {
+      dependencies: fallbackDeps,
+      blocked: fallbackDeps.some((d) => !d.completed),
+    };
+  },
+  addDependency: async (todoId, dependsOnId) => {
     const res = await transport.post<{ dependency: TodoDependency }>(
       `/todos/${todoId}/dependencies`,
-      { dependsOnTodoId }
+      { dependsOnId }
     );
     return res.dependency;
   },
@@ -201,7 +344,7 @@ export const api: TodoApiClient & ApiTransport = {
   // Reminders
   getReminders: async (todoId) => {
     const res = await transport.get<{ reminders: Reminder[] }>(`/todos/${todoId}/reminders`);
-    return res.reminders;
+    return res.reminders ?? [];
   },
   createReminder: async (todoId, input: { remindAt: string; channel: ReminderChannel }) => {
     const res = await transport.post<{ reminder: Reminder }>(`/todos/${todoId}/reminders`, input);
@@ -219,24 +362,42 @@ export const api: TodoApiClient & ApiTransport = {
 
   // Time Tracking
   startTimer: async (todoId, note) => {
-    const res = await transport.post<{ timeEntry: TimeEntry }>(`/todos/${todoId}/timer/start`, {
-      note,
-    });
-    return res.timeEntry;
+    const res = await transport.post<{ timeEntry?: RawTimeEntry } & RawTimeEntry>(
+      `/todos/${todoId}/timer/start`,
+      { note }
+    );
+    return normalizeTimeEntry(res.timeEntry ?? res, todoId);
   },
   stopTimer: async (todoId, note) => {
-    const res = await transport.post<{ timeEntry: TimeEntry }>(`/todos/${todoId}/timer/stop`, {
-      note,
-    });
-    return res.timeEntry;
+    const res = await transport.post<{ timeEntry?: RawTimeEntry } & RawTimeEntry>(
+      `/todos/${todoId}/timer/stop`,
+      { note }
+    );
+    return normalizeTimeEntry(res.timeEntry ?? res, todoId);
   },
-  getTimeEntries: (todoId) => transport.get(`/todos/${todoId}/time-entries`),
+  getTimeEntries: async (todoId) => {
+    const res = await transport.get<{
+      entries?: RawTimeEntry[];
+      timeEntries?: RawTimeEntry[];
+      totalDurationSeconds?: number;
+      totalDuration?: number;
+    }>(`/todos/${todoId}/time-entries`);
+    const rawList = res.entries ?? res.timeEntries ?? [];
+    const entries = Array.isArray(rawList)
+      ? rawList.map((e) => normalizeTimeEntry(e, todoId))
+      : [];
+    const totalDurationSeconds =
+      res.totalDurationSeconds ??
+      res.totalDuration ??
+      entries.reduce((sum, e) => sum + (e.durationSeconds ?? 0), 0);
+    return { entries, totalDurationSeconds };
+  },
   createTimeEntry: async (todoId, input) => {
-    const res = await transport.post<{ timeEntry: TimeEntry }>(
+    const res = await transport.post<{ timeEntry?: RawTimeEntry } & RawTimeEntry>(
       `/todos/${todoId}/time-entries`,
       input
     );
-    return res.timeEntry;
+    return normalizeTimeEntry(res.timeEntry ?? res, todoId);
   },
   deleteTimeEntry: (todoId, entryId) =>
     transport.delete(`/todos/${todoId}/time-entries/${entryId}`),
@@ -270,17 +431,27 @@ export const api: TodoApiClient & ApiTransport = {
 
   // Attachments
   getAttachments: async (todoId) => {
-    const res = await transport.get<{ attachments: Attachment[] }>(`/todos/${todoId}/attachments`);
-    return res.attachments;
+    const res = await transport.get<{ attachments?: RawAttachment[] }>(
+      `/todos/${todoId}/attachments`
+    );
+    return Array.isArray(res.attachments) ? res.attachments.map(normalizeAttachment) : [];
   },
   uploadAttachment: async (todoId, file) => {
     const form = new FormData();
     form.append('file', file);
-    const res = await transport.post<{ attachment: Attachment }>(
+    const res = await transport.post<{ attachment?: RawAttachment } & Partial<RawAttachment>>(
       `/todos/${todoId}/attachments`,
       form
     );
-    return res.attachment;
+    const raw = res.attachment ?? {
+      id: `att-${Date.now()}`,
+      todoId,
+      fileName: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      createdAt: new Date().toISOString(),
+    };
+    return normalizeAttachment(raw);
   },
   deleteAttachment: (todoId, attachmentId) =>
     transport.delete(`/todos/${todoId}/attachments/${attachmentId}`),

@@ -12,7 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { List, Todo } from '../lib/types';
-import { cn, formatShortDate, isDueToday, isOverdue } from '../lib/utils';
+import { cn, formatShortDate, isDueToday, isOverdue, isSnoozedActive } from '../lib/utils';
 import { Badge } from './ui/Badge';
 import { Checkbox } from './ui/Checkbox';
 import {
@@ -28,11 +28,13 @@ interface TodoRowProps {
   list?: List;
   isTrash?: boolean;
   isArchived?: boolean;
+  isSnoozed?: boolean;
   selected: boolean;
   onSelectToggle: (id: string) => void;
   onToggleComplete: (id: string) => void;
   onInspect: (id: string) => void;
   onSnooze: (id: string, duration: '1h' | '1d' | '3d' | '1w') => void;
+  onUnsnooze?: (id: string) => void;
   onArchive: (id: string) => void;
   onUnarchive: (id: string) => void;
   onDelete: (id: string) => void;
@@ -51,11 +53,13 @@ export function TodoRow({
   list,
   isTrash,
   isArchived,
+  isSnoozed,
   selected,
   onSelectToggle,
   onToggleComplete,
   onInspect,
   onSnooze,
+  onUnsnooze,
   onArchive,
   onUnarchive,
   onDelete,
@@ -64,6 +68,8 @@ export function TodoRow({
 }: TodoRowProps) {
   const overdue = isOverdue(todo.dueDate, todo.completed);
   const dueToday = !overdue && isDueToday(todo.dueDate) && !todo.completed;
+  const priority = todo.priority ?? 'medium';
+  const hasActiveSnooze = isSnoozedActive(todo.snoozedUntil);
 
   const handleRowClick = (e: React.MouseEvent) => {
     if (isTrash) return;
@@ -122,9 +128,9 @@ export function TodoRow({
           <span
             className={cn(
               'h-2 w-2 shrink-0 rounded-full',
-              todo.completed ? 'bg-status-success' : PRIORITY_DOT[todo.priority]
+              todo.completed ? 'bg-status-success' : PRIORITY_DOT[priority]
             )}
-            title={`Priority: ${todo.priority}`}
+            title={`Priority: ${priority}`}
           />
           <p
             className={cn(
@@ -146,6 +152,13 @@ export function TodoRow({
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {list && <Badge variant="default">{list.name}</Badge>}
 
+          {hasActiveSnooze && todo.snoozedUntil && (
+            <Badge variant="warning">
+              <Clock className="h-2.5 w-2.5" />
+              Snoozed until {formatShortDate(todo.snoozedUntil)}
+            </Badge>
+          )}
+
           {todo.dueDate && (
             <Badge variant={overdue ? 'danger' : dueToday ? 'info' : 'default'}>
               <Calendar className="h-2.5 w-2.5" />
@@ -155,7 +168,7 @@ export function TodoRow({
 
           {todo.priority === 'high' && !todo.completed && <Badge variant="danger">High</Badge>}
 
-          {todo.tags.map((tag) => (
+          {(todo.tags ?? []).map((tag) => (
             <span
               key={tag}
               className="rounded-md bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] text-ink-muted"
@@ -221,14 +234,23 @@ export function TodoRow({
                 {selected ? 'Deselect' : 'Select task'}
               </DropdownItem>
               <DropdownSeparator />
-              <DropdownItem onClick={() => onSnooze(todo.id, '1d')}>
-                <Clock className="h-3.5 w-3.5" />
-                Snooze +1 day
-              </DropdownItem>
-              <DropdownItem onClick={() => onSnooze(todo.id, '1w')}>
-                <Clock className="h-3.5 w-3.5" />
-                Snooze +1 week
-              </DropdownItem>
+              {(isSnoozed || hasActiveSnooze) && onUnsnooze ? (
+                <DropdownItem onClick={() => onUnsnooze(todo.id)}>
+                  <Clock className="h-3.5 w-3.5" />
+                  Unsnooze
+                </DropdownItem>
+              ) : (
+                <>
+                  <DropdownItem onClick={() => onSnooze(todo.id, '1d')}>
+                    <Clock className="h-3.5 w-3.5" />
+                    Snooze +1 day
+                  </DropdownItem>
+                  <DropdownItem onClick={() => onSnooze(todo.id, '1w')}>
+                    <Clock className="h-3.5 w-3.5" />
+                    Snooze +1 week
+                  </DropdownItem>
+                </>
+              )}
               <DropdownSeparator />
               {isArchived ? (
                 <DropdownItem onClick={() => onUnarchive(todo.id)}>

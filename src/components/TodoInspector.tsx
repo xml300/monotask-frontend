@@ -55,6 +55,8 @@ export function TodoInspector({
 }: TodoInspectorProps) {
   const {
     detail,
+    dependencies,
+    blocked,
     reminders,
     timeEntries,
     comments,
@@ -92,7 +94,7 @@ export function TodoInspector({
   useEffect(() => {
     if (detail?.todo) {
       setTitle(detail.todo.title);
-      setDescription(detail.todo.description);
+      setDescription(detail.todo.description ?? '');
     }
   }, [detail?.todo]);
 
@@ -121,12 +123,12 @@ export function TodoInspector({
     (t) =>
       t.id !== todoId &&
       !t.deletedAt &&
-      !(detail?.blockedBy ?? []).some((b) => b.id === t.id)
+      !dependencies.some((b) => b.id === t.id)
   );
 
   const handleBlurSave = async () => {
     if (!todo) return;
-    if (title.trim() && (title !== todo.title || description !== todo.description)) {
+    if (title.trim() && (title !== todo.title || description !== (todo.description ?? ''))) {
       await onUpdateTodo(todo.id, { title: title.trim(), description });
       await refresh();
     }
@@ -166,9 +168,7 @@ export function TodoInspector({
                   Task Inspector
                 </span>
                 {todo?.completed && <Badge variant="success">Completed</Badge>}
-                {(detail?.blockedBy.some((b) => !b.completed) ?? false) && (
-                  <Badge variant="warning">Blocked</Badge>
-                )}
+                {blocked && <Badge variant="warning">Blocked</Badge>}
               </div>
               <button
                 type="button"
@@ -217,7 +217,7 @@ export function TodoInspector({
                       <Select
                         ariaLabel="Task priority"
                         className="w-full"
-                        value={todo.priority}
+                        value={todo.priority ?? 'medium'}
                         options={PRIORITY_OPTIONS}
                         onValueChange={async (v) => {
                           await onUpdateTodo(todo.id, { priority: v as Priority });
@@ -458,26 +458,35 @@ export function TodoInspector({
                         </Button>
                       </div>
 
-                      {(detail?.blockedBy ?? []).map((b) => (
-                        <div
-                          key={b.id}
-                          className="flex items-center justify-between rounded-lg border border-line px-3 py-2 text-xs"
-                        >
-                          <div className="flex items-center gap-2">
-                            <Badge variant={b.completed ? 'success' : 'warning'}>
-                              {b.completed ? 'Done' : 'Blocking'}
-                            </Badge>
-                            <span className="font-medium text-ink">{b.title}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => removeDependency(b.id)}
-                            className="text-ink-muted hover:text-status-danger"
+                      {errors.dependencies && dependencies.length === 0 ? (
+                        <ErrorState
+                          compact
+                          title="Could not load dependencies"
+                          error={errors.dependencies}
+                          onRetry={refresh}
+                        />
+                      ) : (
+                        dependencies.map((b) => (
+                          <div
+                            key={b.id}
+                            className="flex items-center justify-between rounded-lg border border-line px-3 py-2 text-xs"
                           >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ))}
+                            <div className="flex items-center gap-2">
+                              <Badge variant={b.completed ? 'success' : 'warning'}>
+                                {b.completed ? 'Done' : 'Blocking'}
+                              </Badge>
+                              <span className="font-medium text-ink">{b.title}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => removeDependency(b.id)}
+                              className="text-ink-muted hover:text-status-danger"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))
+                      )}
                     </section>
 
                     {/* Reminders */}
@@ -650,7 +659,7 @@ export function TodoInspector({
                             >
                               <div className="flex items-center justify-between">
                                 <span className="font-semibold text-ink">
-                                  {c.author?.name || 'User'}
+                                  {c.author?.username || c.author?.name || 'User'}
                                 </span>
                                 <div className="flex items-center gap-2">
                                   <span className="text-[11px] text-ink-muted">
@@ -688,7 +697,9 @@ export function TodoInspector({
                         <div className="space-y-1.5 border-l border-line pl-3">
                           {activity.map((a) => (
                             <div key={a.id} className="text-xs text-ink-secondary">
-                              <span className="font-medium text-ink">{a.actor?.name || 'User'}</span>{' '}
+                              <span className="font-medium text-ink">
+                                {a.actor?.username || a.actor?.name || 'User'}
+                              </span>{' '}
                               <span className="font-mono text-[11px]">{a.action}</span> ·{' '}
                               <span className="text-[11px] text-ink-muted">
                                 {formatDateTime(a.createdAt)}

@@ -10,7 +10,7 @@ import type {
 import { downloadTextFile } from '../lib/utils';
 import { useToast } from './useToast';
 
-export type TodoViewMode = 'all' | 'inbox' | 'today' | 'overdue' | 'archived' | 'trash' | 'list';
+export type TodoViewMode = 'all' | 'inbox' | 'today' | 'overdue' | 'snoozed' | 'archived' | 'trash' | 'list';
 
 export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: string | null) {
   const [todos, setTodos] = useState<Todo[]>([]);
@@ -33,6 +33,20 @@ export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: 
         return;
       }
 
+      if (viewMode === 'archived') {
+        const items = await api.getArchivedTodos();
+        setTodos(items);
+        setTotal(items.length);
+        return;
+      }
+
+      if (viewMode === 'snoozed') {
+        const items = await api.getSnoozedTodos();
+        setTodos(items);
+        setTotal(items.length);
+        return;
+      }
+
       if (viewMode === 'list' && listId) {
         const res = await api.getListTodos(listId, parsed);
         setTodos(res.data);
@@ -42,7 +56,6 @@ export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: 
 
       const query: TodoFilters = { ...parsed };
       if (viewMode === 'inbox') query.listId = 'inbox';
-      if (viewMode === 'archived') query.archived = true;
       if (viewMode === 'overdue') query.overdue = true;
       if (viewMode === 'today') {
         const start = new Date();
@@ -222,6 +235,23 @@ export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: 
     [toast]
   );
 
+  const unsnoozeTodo = useCallback(
+    async (id: string) => {
+      try {
+        const updated = await api.unsnoozeTodo(id);
+        setTodos((prev) =>
+          viewMode === 'snoozed' ? prev.filter((t) => t.id !== id) : prev.map((t) => (t.id === id ? updated : t))
+        );
+        toast('Task unsnoozed', { variant: 'success' });
+        return updated;
+      } catch (err) {
+        toast('Failed to unsnooze task', { description: getErrorMessage(err), variant: 'danger' });
+        throw err;
+      }
+    },
+    [toast, viewMode]
+  );
+
   const assignTodo = useCallback(
     async (id: string, assigneeId: string | null) => {
       try {
@@ -306,6 +336,7 @@ export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: 
     archiveTodo,
     unarchiveTodo,
     snoozeTodo,
+    unsnoozeTodo,
     assignTodo,
     bulkAction,
     exportTodos,

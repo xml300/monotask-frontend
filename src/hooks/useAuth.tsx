@@ -7,8 +7,8 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   sessionError: string | null;
-  login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  login: (identifier: string, password: string) => Promise<void>;
+  register: (username: string, email: string, password: string) => Promise<void>;
   logout: () => void;
   demoLogin: () => Promise<void>;
   clearSessionError: () => void;
@@ -58,9 +58,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [mode]);
 
   const login = useCallback(
-    async (email: string, password: string) => {
+    async (identifier: string, password: string) => {
       setSessionError(null);
-      const res = await api.login({ email, password });
+      const res = await api.login({ identifier, password });
       setStoredToken(res.token, mode);
       setUser(res.user);
     },
@@ -68,9 +68,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const register = useCallback(
-    async (name: string, email: string, password: string) => {
+    async (username: string, email: string, password: string) => {
       setSessionError(null);
-      const res = await api.register({ name, email, password });
+      const res = await api.register({ username, email, password });
       setStoredToken(res.token, mode);
       setUser(res.user);
     },
@@ -79,7 +79,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const demoLogin = useCallback(async () => {
     setSessionError(null);
-    const res = await api.login({ email: 'alex@monotask.dev', password: 'password123' });
+    const res = await api.login({ identifier: 'alex@monotask.dev', password: 'password123' });
     setStoredToken(res.token, mode);
     setUser(res.user);
   }, [mode]);

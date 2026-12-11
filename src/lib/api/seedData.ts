@@ -35,6 +35,7 @@ export function createSeedDb(): MockDb {
   const users: Array<User & { password: string }> = [
     {
       id: 'user-1',
+      username: 'alex',
       email: 'alex@monotask.dev',
       name: 'Alex Rivera',
       password: 'password123',
@@ -43,6 +44,7 @@ export function createSeedDb(): MockDb {
     },
     {
       id: 'user-2',
+      username: 'sam',
       email: 'sam@monotask.dev',
       name: 'Sam Chen',
       password: 'password123',
@@ -51,6 +53,7 @@ export function createSeedDb(): MockDb {
     },
     {
       id: 'user-3',
+      username: 'maya',
       email: 'maya@monotask.dev',
       name: 'Maya Patel',
       password: 'password123',
@@ -255,7 +258,7 @@ export function createSeedDb(): MockDb {
 
   // todo-3 is blocked by todo-2
   const dependencies: TodoDependency[] = [
-    { id: 'dep-1', todoId: 'todo-3', dependsOnTodoId: 'todo-2', createdAt: daysAgo(3) },
+    { id: 'dep-1', todoId: 'todo-3', dependsOnId: 'todo-2', createdAt: daysAgo(3) },
   ];
 
   const reminders: Reminder[] = [

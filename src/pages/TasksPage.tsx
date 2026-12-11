@@ -25,6 +25,7 @@ const VIEW_TITLES: Record<TodoViewMode, { title: string; subtitle: string }> = {
   inbox: { title: 'Inbox', subtitle: 'Unassigned personal tasks waiting to be organized.' },
   today: { title: 'Today', subtitle: 'Tasks due before the end of today.' },
   overdue: { title: 'Overdue', subtitle: 'Open tasks past their due date.' },
+  snoozed: { title: 'Snoozed', subtitle: 'Tasks hidden until their wake-up time.' },
   archived: { title: 'Archived', subtitle: 'Completed or shelved tasks kept for reference.' },
   trash: { title: 'Trash', subtitle: 'Soft-deleted tasks you can restore or permanently remove.' },
   list: { title: 'List', subtitle: 'Tasks inside this list.' },
@@ -59,6 +60,7 @@ export function TasksPage({
     archiveTodo,
     unarchiveTodo,
     snoozeTodo,
+    unsnoozeTodo,
     bulkAction,
     exportTodos,
     importTodos,
@@ -112,6 +114,7 @@ export function TasksPage({
 
   const isTrash = viewMode === 'trash';
   const isArchived = viewMode === 'archived';
+  const isSnoozed = viewMode === 'snoozed';
 
   return (
     <div className="space-y-6 pb-20">
@@ -144,7 +147,7 @@ export function TasksPage({
               Empty Trash
             </Button>
           )}
-          {!isTrash && !isArchived && (
+          {!isTrash && !isArchived && !isSnoozed && (
             <Button size="md" onClick={onOpenNewTodo}>
               <Plus className="h-4 w-4" />
               New Task
@@ -154,7 +157,7 @@ export function TasksPage({
       </div>
 
       {/* Quick inline add */}
-      {!isTrash && !isArchived && (
+      {!isTrash && !isArchived && !isSnoozed && (
         <form onSubmit={handleQuickAdd} className="flex gap-2">
           <Input
             id="input-quick-add"
@@ -203,7 +206,9 @@ export function TasksPage({
             <p className="mt-1 text-xs text-ink-muted">
               {isTrash
                 ? 'Deleted tasks will show up here for recovery.'
-                : 'Create a task above or adjust your filters.'}
+                : isSnoozed
+                  ? 'Snoozed tasks will appear here until they wake up.'
+                  : 'Create a task above or adjust your filters.'}
             </p>
           </div>
         ) : (
@@ -215,11 +220,13 @@ export function TasksPage({
                 list={todo.listId ? listMap.get(todo.listId) : undefined}
                 isTrash={isTrash}
                 isArchived={isArchived}
+                isSnoozed={isSnoozed}
                 selected={selectedIds.includes(todo.id)}
                 onSelectToggle={toggleSelect}
                 onToggleComplete={(id) => runMutation(() => toggleTodo(id))}
                 onInspect={(id) => setInspectedId(id)}
                 onSnooze={(id, duration) => runMutation(() => snoozeTodo(id, duration), false)}
+                onUnsnooze={(id) => runMutation(() => unsnoozeTodo(id), false)}
                 onArchive={(id) => runMutation(() => archiveTodo(id))}
                 onUnarchive={(id) => runMutation(() => unarchiveTodo(id))}
                 onDelete={(id) => runMutation(() => deleteTodo(id))}

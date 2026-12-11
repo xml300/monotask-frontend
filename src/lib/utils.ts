@@ -10,6 +10,11 @@ export function isOverdue(dueDate: string | null, completed: boolean): boolean {
   return new Date(dueDate).getTime() < Date.now();
 }
 
+export function isSnoozedActive(snoozedUntil?: string | null): boolean {
+  if (!snoozedUntil) return false;
+  return new Date(snoozedUntil).getTime() > Date.now();
+}
+
 export function isDueToday(dueDate: string | null): boolean {
   if (!dueDate) return false;
   const d = new Date(dueDate);

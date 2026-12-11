@@ -5,6 +5,7 @@ import {
   Archive,
   BarChart3,
   CalendarClock,
+  Clock,
   Folder,
   Inbox,
   Layers,
@@ -29,7 +30,7 @@ import type { List } from '../lib/types';
 import { cn } from '../lib/utils';
 
 export type NavSection =
-  | { type: 'view'; view: 'all' | 'inbox' | 'today' | 'overdue' | 'archived' | 'trash' }
+  | { type: 'view'; view: 'all' | 'inbox' | 'today' | 'overdue' | 'snoozed' | 'archived' | 'trash' }
   | { type: 'list'; listId: string }
   | { type: 'stats' };
 
@@ -235,9 +236,22 @@ export function AppLayout({
         <div className="border-t border-line pt-3">
           <button
             type="button"
-            onClick={() => handleSelect({ type: 'view', view: 'archived' })}
+            onClick={() => handleSelect({ type: 'view', view: 'snoozed' })}
             className={cn(
               'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors',
+              isSelected({ type: 'view', view: 'snoozed' })
+                ? 'bg-ink text-surface'
+                : 'text-ink-secondary hover:bg-surface hover:text-ink'
+            )}
+          >
+            <Clock className="h-4 w-4" />
+            <span>Snoozed</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSelect({ type: 'view', view: 'archived' })}
+            className={cn(
+              'mt-0.5 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors',
               isSelected({ type: 'view', view: 'archived' })
                 ? 'bg-ink text-surface'
                 : 'text-ink-secondary hover:bg-surface hover:text-ink'
@@ -279,7 +293,9 @@ export function AppLayout({
         )}
         <div className="flex items-center justify-between rounded-lg border border-line bg-surface px-2.5 py-2">
           <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-ink">{user?.name}</p>
+            <p className="truncate text-xs font-semibold text-ink">
+              {user?.username || user?.name || user?.email}
+            </p>
             <p className="truncate text-[11px] text-ink-muted">{user?.email}</p>
           </div>
           <div className="flex items-center gap-1">

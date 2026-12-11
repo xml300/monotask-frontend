@@ -11,8 +11,9 @@ export function AuthPage() {
   const { isMock } = useApiMode();
   const { login, register, demoLogin, sessionError, clearSessionError } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('alex@monotask.dev');
+  const [username, setUsername] = useState('');
+  const [identifier, setIdentifier] = useState('alex@monotask.dev');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('password123');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -26,9 +27,9 @@ export function AuthPage() {
     try {
       setSubmitting(true);
       if (mode === 'login') {
-        await login(email, password);
+        await login(identifier, password);
       } else {
-        await register(name, email, password);
+        await register(username, email, password);
       }
     } catch (err) {
       setError(getErrorMessage(err));
@@ -67,32 +68,50 @@ export function AuthPage() {
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {mode === 'register' && (
             <div>
-              <label htmlFor="auth-name" className="mb-1 block text-xs font-medium text-ink-secondary">
-                Name
+              <label htmlFor="auth-username" className="mb-1 block text-xs font-medium text-ink-secondary">
+                Username
               </label>
               <Input
-                id="auth-name"
+                id="auth-username"
                 required
-                placeholder="Alex Rivera"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+                minLength={3}
+                maxLength={50}
+                placeholder="alex_rivera"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
               />
             </div>
           )}
 
-          <div>
-            <label htmlFor="auth-email" className="mb-1 block text-xs font-medium text-ink-secondary">
-              Email
-            </label>
-            <Input
-              id="auth-email"
-              type="email"
-              required
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
+          {mode === 'login' ? (
+            <div>
+              <label htmlFor="auth-identifier" className="mb-1 block text-xs font-medium text-ink-secondary">
+                Email or Username
+              </label>
+              <Input
+                id="auth-identifier"
+                type="text"
+                required
+                placeholder="username or you@example.com"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+              />
+            </div>
+          ) : (
+            <div>
+              <label htmlFor="auth-email" className="mb-1 block text-xs font-medium text-ink-secondary">
+                Email
+              </label>
+              <Input
+                id="auth-email"
+                type="email"
+                required
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+          )}
 
           <div>
             <label htmlFor="auth-password" className="mb-1 block text-xs font-medium text-ink-secondary">
@@ -102,7 +121,8 @@ export function AuthPage() {
               id="auth-password"
               type="password"
               required
-              minLength={6}
+              minLength={8}
+              maxLength={72}
               placeholder="••••••••"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

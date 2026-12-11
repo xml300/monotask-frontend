@@ -4,6 +4,7 @@ import type {
   ActivityLogEntry,
   Attachment,
   Comment,
+  DependencySummary,
   Reminder,
   ReminderChannel,
   TimeEntry,
@@ -13,6 +14,7 @@ import { useToast } from './useToast';
 
 export interface TodoDetailErrors {
   detail: unknown;
+  dependencies: unknown;
   reminders: unknown;
   timeEntries: unknown;
   comments: unknown;
@@ -22,6 +24,7 @@ export interface TodoDetailErrors {
 
 const EMPTY_ERRORS: TodoDetailErrors = {
   detail: null,
+  dependencies: null,
   reminders: null,
   timeEntries: null,
   comments: null,
@@ -31,6 +34,8 @@ const EMPTY_ERRORS: TodoDetailErrors = {
 
 export function useTodoDetail(todoId: string | null) {
   const [detail, setDetail] = useState<TodoDetailResponse | null>(null);
+  const [dependencies, setDependencies] = useState<DependencySummary[]>([]);
+  const [blocked, setBlocked] = useState(false);
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -43,6 +48,8 @@ export function useTodoDetail(todoId: string | null) {
   const refresh = useCallback(async () => {
     if (!todoId) {
       setDetail(null);
+      setDependencies([]);
+      setBlocked(false);
       setReminders([]);
       setTimeEntries([]);
       setComments([]);
@@ -55,8 +62,9 @@ export function useTodoDetail(todoId: string | null) {
     setLoading(true);
     setErrors(EMPTY_ERRORS);
 
-    const [detailRes, remRes, teRes, comRes, actRes, attRes] = await Promise.allSettled([
+    const [detailRes, depRes, remRes, teRes, comRes, actRes, attRes] = await Promise.allSettled([
       api.getTodo(todoId),
+      api.getDependencies(todoId),
       api.getReminders(todoId),
       api.getTimeEntries(todoId),
       api.getComments(todoId),
@@ -75,6 +83,24 @@ export function useTodoDetail(todoId: string | null) {
         description: getErrorMessage(detailRes.reason),
         variant: 'danger',
       });
+    }
+
+    if (depRes.status === 'fulfilled') {
+      setDependencies(depRes.value.dependencies);
+      setBlocked(depRes.value.blocked);
+    } else if (detailRes.status === 'fulfilled' && Array.isArray(detailRes.value.blockedBy)) {
+      const fallback = detailRes.value.blockedBy.map((b) => ({
+        id: b.id,
+        title: b.title,
+        completed: b.completed,
+      }));
+      setDependencies(fallback);
+      setBlocked(fallback.some((b) => !b.completed));
+      nextErrors.dependencies = depRes.reason;
+    } else {
+      setDependencies([]);
+      setBlocked(false);
+      nextErrors.dependencies = depRes.reason;
     }
 
     if (remRes.status === 'fulfilled') {
@@ -344,6 +370,8 @@ export function useTodoDetail(todoId: string | null) {
 
   return {
     detail,
+    dependencies,
+    blocked,
     reminders,
     timeEntries,
     comments,
