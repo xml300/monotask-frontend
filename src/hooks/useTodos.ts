@@ -33,6 +33,13 @@ export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: 
         return;
       }
 
+      if (viewMode === 'overdue') {
+        const items = await api.getOverdueTodos();
+        setTodos(items);
+        setTotal(items.length);
+        return;
+      }
+
       if (viewMode === 'archived') {
         const items = await api.getArchivedTodos();
         setTodos(items);
@@ -56,7 +63,6 @@ export function useTodos(viewMode: TodoViewMode, filters: TodoFilters, listId?: 
 
       const query: TodoFilters = { ...parsed };
       if (viewMode === 'inbox') query.listId = 'inbox';
-      if (viewMode === 'overdue') query.overdue = true;
       if (viewMode === 'today') {
         const start = new Date();
         start.setHours(0, 0, 0, 0);

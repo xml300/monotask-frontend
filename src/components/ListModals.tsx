@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Trash2, UserPlus } from 'lucide-react';
+import { useApiMode } from '../hooks/useApiMode';
 import { useAuth } from '../hooks/useAuth';
 import { useListMembers } from '../hooks/useLists';
 import { getErrorMessage } from '../lib/api';
@@ -95,6 +96,7 @@ interface ManageMembersModalProps {
 }
 
 export function ManageMembersModal({ list, onClose, onDeleteList }: ManageMembersModalProps) {
+  const { isMock } = useApiMode();
   const { user } = useAuth();
   const {
     members,
@@ -104,18 +106,23 @@ export function ManageMembersModal({ list, onClose, onDeleteList }: ManageMember
     updateMemberRole,
     removeMember,
   } = useListMembers(list?.id ?? null);
-  const [email, setEmail] = useState('');
+  const [memberInput, setMemberInput] = useState('');
   const [role, setRole] = useState<'editor' | 'viewer'>('editor');
   const [error, setError] = useState<string | null>(null);
   const isOwner = Boolean(list && (list.role === 'owner' || (!list.role && list.ownerId === user?.id)));
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) return;
+    const trimmed = memberInput.trim();
+    if (!trimmed) return;
     setError(null);
     try {
-      await addMember(email.trim(), role);
-      setEmail('');
+      if (isMock) {
+        await addMember({ email: trimmed, role });
+      } else {
+        await addMember({ userId: trimmed });
+      }
+      setMemberInput('');
     } catch (err) {
       setError(getErrorMessage(err));
     }
@@ -125,24 +132,30 @@ export function ManageMembersModal({ list, onClose, onDeleteList }: ManageMember
     <Dialog open={Boolean(list)} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
         title={list ? `Manage "${list.name}"` : 'Manage List'}
-        description="Invite teammates by email or update their access level."
+        description={
+          isMock
+            ? 'Invite teammates by email or update their access level.'
+            : 'Add teammates by their User ID (UUID).'
+        }
       >
         <div className="space-y-4">
           <form onSubmit={handleAdd} className="flex gap-2">
             <Input
-              type="email"
-              placeholder="teammate@monotask.dev"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              type={isMock ? 'email' : 'text'}
+              placeholder={isMock ? 'teammate@monotask.dev' : 'User ID (UUID)'}
+              value={memberInput}
+              onChange={(e) => setMemberInput(e.target.value)}
               className="flex-1"
             />
-            <Select
-              ariaLabel="Member role"
-              className="w-[104px]"
-              value={role}
-              options={ROLE_OPTIONS}
-              onValueChange={(v) => setRole(v as 'editor' | 'viewer')}
-            />
+            {isMock && (
+              <Select
+                ariaLabel="Member role"
+                className="w-[104px]"
+                value={role}
+                options={ROLE_OPTIONS}
+                onValueChange={(v) => setRole(v as 'editor' | 'viewer')}
+              />
+            )}
             <Button type="submit" size="md">
               <UserPlus className="h-3.5 w-3.5" />
               Add

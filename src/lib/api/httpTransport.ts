@@ -21,9 +21,25 @@ function buildHttpErrorMessage(
 ): string {
   if (text && !isHtmlBody(text)) {
     try {
-      const parsed = JSON.parse(text) as { error?: string; message?: string };
-      if (typeof parsed?.error === 'string' && parsed.error.trim()) return parsed.error;
-      if (typeof parsed?.message === 'string' && parsed.message.trim()) return parsed.message;
+      const parsed = JSON.parse(text) as {
+        error?: string;
+        message?: string;
+        blockers?: Array<{ id?: string; title?: string }>;
+      };
+      const base =
+        (typeof parsed?.error === 'string' && parsed.error.trim()) ||
+        (typeof parsed?.message === 'string' && parsed.message.trim()) ||
+        '';
+      if (base) {
+        const blockerTitles = Array.isArray(parsed?.blockers)
+          ? parsed.blockers
+              .map((b) => b?.title?.trim())
+              .filter((t): t is string => Boolean(t))
+          : [];
+        return blockerTitles.length > 0
+          ? `${base} Blocked by: ${blockerTitles.join(', ')}`
+          : base;
+      }
     } catch {
       const compact = text.trim();
       if (compact && compact.length <= 240) return compact;

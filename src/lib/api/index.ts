@@ -113,6 +113,41 @@ function normalizeAttachment(raw: RawAttachment): Attachment {
   };
 }
 
+interface RawListMember {
+  id: string;
+  listId?: string;
+  userId?: string;
+  role?: ListMember['role'];
+  addedBy?: string;
+  joinedAt?: string;
+  createdAt?: string;
+  username?: string;
+  email?: string;
+  user?: User;
+}
+
+function normalizeListMember(raw: RawListMember, listId: string): ListMember {
+  const userId = raw.userId ?? raw.id;
+  const user: User | undefined =
+    raw.user ??
+    (raw.username || raw.email
+      ? {
+          id: userId,
+          username: raw.username ?? '',
+          email: raw.email ?? '',
+        }
+      : undefined);
+  return {
+    id: raw.id,
+    listId: raw.listId ?? listId,
+    userId,
+    role: raw.role ?? 'editor',
+    addedBy: raw.addedBy ?? '',
+    joinedAt: raw.joinedAt ?? raw.createdAt ?? new Date().toISOString(),
+    user,
+  };
+}
+
 function normalizePaginatedTodos(
   res: PaginatedResponse<Todo> | { todos?: Todo[]; data?: Todo[] }
 ): PaginatedResponse<Todo> {
@@ -186,24 +221,28 @@ export const api: TodoApiClient & ApiTransport = {
     return normalizePaginatedTodos(res);
   },
   getListMembers: async (listId) => {
-    const res = await transport.get<{ members?: ListMember[]; data?: ListMember[] }>(
+    const res = await transport.get<{ members?: RawListMember[]; data?: RawListMember[] }>(
       `/lists/${listId}/members`
     );
-    return res.members ?? res.data ?? [];
+    const list = res.members ?? res.data ?? [];
+    return Array.isArray(list) ? list.map((m) => normalizeListMember(m, listId)) : [];
   },
   addListMember: async (listId, input) => {
-    const res = await transport.post<{ member?: ListMember; data?: ListMember }>(
+    const payload = input.userId
+      ? { userId: input.userId, ...(input.role ? { role: input.role } : {}) }
+      : { email: input.email, role: input.role ?? 'editor' };
+    const res = await transport.post<{ member?: RawListMember; data?: RawListMember }>(
       `/lists/${listId}/members`,
-      input
+      payload
     );
-    return (res.member ?? res.data)!;
+    return normalizeListMember((res.member ?? res.data)!, listId);
   },
   updateListMember: async (listId, userId, role) => {
-    const res = await transport.patch<{ member?: ListMember; data?: ListMember }>(
+    const res = await transport.patch<{ member?: RawListMember; data?: RawListMember }>(
       `/lists/${listId}/members/${userId}`,
       { role }
     );
-    return (res.member ?? res.data)!;
+    return normalizeListMember((res.member ?? res.data)!, listId);
   },
   removeListMember: (listId, userId) =>
     transport.delete(`/lists/${listId}/members/${userId}`),
@@ -215,6 +254,10 @@ export const api: TodoApiClient & ApiTransport = {
       { params: filters as Record<string, unknown> }
     );
     return normalizePaginatedTodos(res);
+  },
+  getOverdueTodos: async () => {
+    const res = await transport.get<{ todos?: Todo[]; data?: Todo[] }>('/todos/overdue');
+    return res.todos ?? res.data ?? [];
   },
   getArchivedTodos: async () => {
     const res = await transport.get<{ todos?: Todo[]; data?: Todo[] }>('/todos/archived');

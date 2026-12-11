@@ -276,12 +276,16 @@ export interface TodoApiClient {
   deleteList(listId: string, deleteTodos?: boolean): Promise<void>;
   getListTodos(listId: string, filters?: TodoFilters): Promise<PaginatedResponse<Todo>>;
   getListMembers(listId: string): Promise<ListMember[]>;
-  addListMember(listId: string, input: { email: string; role: 'editor' | 'viewer' }): Promise<ListMember>;
+  addListMember(
+    listId: string,
+    input: { userId?: string; email?: string; role?: 'editor' | 'viewer' }
+  ): Promise<ListMember>;
   updateListMember(listId: string, userId: string, role: 'editor' | 'viewer'): Promise<ListMember>;
   removeListMember(listId: string, userId: string): Promise<void>;
 
   // Todos
   getTodos(filters?: TodoFilters): Promise<PaginatedResponse<Todo>>;
+  getOverdueTodos(): Promise<Todo[]>;
   getArchivedTodos(): Promise<Todo[]>;
   getSnoozedTodos(): Promise<Todo[]>;
   createTodo(input: CreateTodoInput): Promise<Todo>;

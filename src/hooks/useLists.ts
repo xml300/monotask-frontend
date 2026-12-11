@@ -110,12 +110,16 @@ export function useListMembers(listId: string | null) {
   }, [refresh]);
 
   const addMember = useCallback(
-    async (email: string, role: 'editor' | 'viewer') => {
+    async (input: { userId?: string; email?: string; role?: 'editor' | 'viewer' }) => {
       if (!listId) return;
       try {
-        const added = await api.addListMember(listId, { email, role });
+        const added = await api.addListMember(listId, input);
         setMembers((prev) => [...prev, added]);
-        toast('Member added', { description: `${email} (${role})`, variant: 'success' });
+        const label = added.user?.username || added.user?.email || input.email || input.userId || '';
+        toast('Member added', {
+          description: input.role ? `${label} (${input.role})` : label,
+          variant: 'success',
+        });
         return added;
       } catch (err) {
         toast('Failed to add member', { description: getErrorMessage(err), variant: 'danger' });

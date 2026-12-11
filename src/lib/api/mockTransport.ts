@@ -503,13 +503,27 @@ export function createMockTransport(): ApiTransport {
 
   register('POST', '/lists/:listId/members', ({ db, params, body }) => {
     const user = requireUser(db);
-    const { email, role } = body as { email: string; role: 'editor' | 'viewer' };
+    const { userId, email, role } = body as {
+      userId?: string;
+      email?: string;
+      role?: 'editor' | 'viewer';
+    };
     const list = db.lists.find((l) => l.id === params.listId);
     if (!list) throw new ApiError('List not found', 404);
     if (list.ownerId !== user.id) throw new ApiError('Only the list owner can add members', 403);
-    const target = db.users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+    const target = userId
+      ? db.users.find((u) => u.id === userId.trim())
+      : db.users.find((u) => u.email.toLowerCase() === (email ?? '').trim().toLowerCase());
     if (!target) {
-      throw new ApiError('No user found with that email (try sam@monotask.dev or maya@monotask.dev)', 404);
+      throw new ApiError(
+        userId
+          ? 'No user found with that ID'
+          : 'No user found with that email (try sam@monotask.dev or maya@monotask.dev)',
+        404
+      );
+    }
+    if (list.ownerId === target.id) {
+      throw new ApiError('The list owner is already the owner of this list', 400);
     }
     if (db.listMembers.some((m) => m.listId === params.listId && m.userId === target.id)) {
       throw new ApiError('User is already a member of this list', 409);
@@ -518,7 +532,7 @@ export function createMockTransport(): ApiTransport {
       id: uid('lm'),
       listId: params.listId,
       userId: target.id,
-      role,
+      role: role ?? 'editor',
       addedBy: user.id,
       joinedAt: new Date().toISOString(),
       user: toPublicUser(target),
@@ -563,6 +577,23 @@ export function createMockTransport(): ApiTransport {
   });
 
   // --- Static Todo Routes (registered BEFORE /todos/:id) ---
+  register('GET', '/todos/overdue', ({ db }) => {
+    const user = requireUser(db);
+    const now = Date.now();
+    const overdue = db.todos
+      .filter(
+        (t) =>
+          !t.completed &&
+          t.archivedAt === null &&
+          t.deletedAt === null &&
+          t.dueDate &&
+          new Date(t.dueDate).getTime() < now &&
+          canAccessTodo(db, t, user.id)
+      )
+      .sort((a, b) => new Date(a.dueDate!).getTime() - new Date(b.dueDate!).getTime());
+    return { total: overdue.length, todos: overdue };
+  });
+
   register('GET', '/todos/archived', ({ db }) => {
     const user = requireUser(db);
     const archived = db.todos
